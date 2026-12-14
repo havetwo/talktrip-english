@@ -536,71 +536,265 @@ function setTtsStatus(msg) {
 }
 
 const ttsCache = new Map();
+const ttsInFlight = new Map();
 let preferredTtsAttempt = null;
 let preferredEndpointIndex = null;
+let audioCtx = null;
+let activeStreamSources = [];
+
+function stopAllAudio() {
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = null;
+  }
+  activeStreamSources.forEach(s => {
+    try { s.stop(); } catch (e) {}
+  });
+  activeStreamSources = [];
+}
+
+function getAudioContext() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function pcmBytesToWavUrl(pcmChunks, sampleRate = 24000) {
+  let totalLen = 0;
+  pcmChunks.forEach(c => { totalLen += c.length; });
+  const buffer = new ArrayBuffer(44 + totalLen);
+  const view = new DataView(buffer);
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + totalLen, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, totalLen, true);
+
+  const out = new Uint8Array(buffer, 44);
+  let offset = 0;
+  pcmChunks.forEach(c => {
+    out.set(c, offset);
+    offset += c.length;
+  });
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
+
+function base64ToUint8(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function buildTtsEndpoint(model, apiKey, streaming) {
+  const method = streaming ? 'streamGenerateContent?alt=sse' : 'generateContent';
+  const useVertex = apiKey.startsWith('AQ.') && preferredEndpointIndex === 1;
+  if (useVertex) {
+    const sep = streaming ? '&' : '?';
+    return {
+      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:${method}${sep}key=${encodeURIComponent(apiKey)}`,
+      headers: { 'Content-Type': 'application/json' }
+    };
+  }
+  return {
+    url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:${method}`,
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }
+  };
+}
+
+async function streamGeminiTtsAndPlay(text, apiKey, voiceName, onFirstAudio) {
+  const ctx = getAudioContext();
+  if (!ctx || !window.ReadableStream) throw new Error('Streaming audio not supported');
+
+  const model = (preferredTtsAttempt && preferredTtsAttempt.startsWith('flash'))
+    ? 'gemini-3.8-flash-tts'
+    : 'gemini-3.8-flash-lite-tts';
+  const voiceConfig = (preferredTtsAttempt && preferredTtsAttempt.endsWith('voice'))
+    ? { voice: voiceName }
+    : { prebuiltVoiceConfig: { voiceName } };
+
+  const ep = buildTtsEndpoint(model, apiKey, true);
+  const res = await fetch(ep.url, {
+    method: 'POST',
+    headers: ep.headers,
+    body: JSON.stringify({
+      contents: [{ parts: [{ text }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig }
+      }
+    })
+  });
+
+  if (!res.ok || !res.body) {
+    throw new Error(`Stream HTTP ${res.status}`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let sseBuf = '';
+  let nextStartTime = ctx.currentTime + 0.04;
+  let playedAny = false;
+  let sampleRate = 24000;
+  const collectedPcm = [];
+
+  const schedulePcm = (rawBytes) => {
+    let bytes = rawBytes;
+    if (bytes.length >= 44 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
+      bytes = bytes.subarray(44);
+    }
+    if (bytes.length < 2) return;
+    collectedPcm.push(bytes);
+
+    const sampleCount = Math.floor(bytes.length / 2);
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, sampleCount * 2);
+    const audioBuf = ctx.createBuffer(1, sampleCount, sampleRate);
+    const ch = audioBuf.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      ch[i] = dv.getInt16(i * 2, true) / 32768;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = audioBuf;
+    src.playbackRate.value = state.speed;
+    src.connect(ctx.destination);
+    const startAt = Math.max(ctx.currentTime + 0.03, nextStartTime);
+    src.start(startAt);
+    nextStartTime = startAt + (audioBuf.duration / state.speed);
+    activeStreamSources.push(src);
+    src.onended = () => {
+      activeStreamSources = activeStreamSources.filter(x => x !== src);
+    };
+
+    if (!playedAny) {
+      playedAny = true;
+      if (onFirstAudio) onFirstAudio();
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    sseBuf += decoder.decode(value, { stream: true });
+    const lines = sseBuf.split('\n');
+    sseBuf = lines.pop() || '';
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const jsonStr = trimmed.slice(5).trim();
+      if (!jsonStr || jsonStr === '[DONE]') continue;
+      try {
+        const chunk = JSON.parse(jsonStr);
+        const parts = chunk.candidates?.[0]?.content?.parts || [];
+        for (const p of parts) {
+          if (p.inlineData?.data) {
+            const mime = (p.inlineData.mimeType || '').toLowerCase();
+            const rateMatch = mime.match(/rate=(\d+)/);
+            if (rateMatch) sampleRate = parseInt(rateMatch[1], 10);
+            schedulePcm(base64ToUint8(p.inlineData.data));
+          }
+        }
+      } catch (e) {}
+    }
+  }
+
+  if (!playedAny) throw new Error('Stream returned no audio');
+
+  const cacheKey = `${voiceName}::${text}`;
+  const wavUrl = pcmBytesToWavUrl(collectedPcm, sampleRate);
+  ttsCache.set(cacheKey, wavUrl);
+  return wavUrl;
+}
 
 async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
   const cacheKey = `${voiceName}::${text}`;
   if (ttsCache.has(cacheKey)) {
     return ttsCache.get(cacheKey);
   }
-
-  const allAttempts = [
-    { id: 'lite-prebuilt', model: 'gemini-3.8-flash-lite-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
-    { id: 'lite-voice', model: 'gemini-3.8-flash-lite-tts', voiceConfig: { voice: voiceName } },
-    { id: 'flash-prebuilt', model: 'gemini-3.8-flash-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
-    { id: 'flash-voice', model: 'gemini-3.8-flash-tts', voiceConfig: { voice: voiceName } }
-  ];
-
-  // Try the previously working model/format first to eliminate wasted round-trips
-  const attempts = preferredTtsAttempt
-    ? [
-        ...allAttempts.filter(a => a.id === preferredTtsAttempt),
-        ...allAttempts.filter(a => a.id !== preferredTtsAttempt)
-      ]
-    : allAttempts;
-
-  let lastError = 'Unknown TTS error';
-
-  for (const attempt of attempts) {
-    try {
-      const data = await postGeminiEndpoint(attempt.model, apiKey, {
-        contents: [{ parts: [{ text }] }],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: attempt.voiceConfig
-          }
-        }
-      });
-
-      const parts = data.candidates?.[0]?.content?.parts || [];
-      const audioPart = parts.find(p => p.inlineData?.data);
-      if (!audioPart) {
-        lastError = `${attempt.model}: 回傳中沒有音訊資料`;
-        continue;
-      }
-
-      const mime = (audioPart.inlineData.mimeType || 'audio/wav').toLowerCase();
-      const b64 = audioPart.inlineData.data;
-      let audioUrl;
-      if (mime.includes('l16') || mime.includes('pcm')) {
-        const rateMatch = mime.match(/rate=(\d+)/);
-        const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-        audioUrl = pcmBase64ToWavUrl(b64, sampleRate);
-      } else {
-        audioUrl = base64ToBlobUrl(b64, mime.split(';')[0] || 'audio/wav');
-      }
-
-      preferredTtsAttempt = attempt.id;
-      ttsCache.set(cacheKey, audioUrl);
-      return audioUrl;
-    } catch (err) {
-      lastError = `${attempt.model}: ${err.message}`;
-    }
+  if (ttsInFlight.has(cacheKey)) {
+    return ttsInFlight.get(cacheKey);
   }
 
-  throw new Error(lastError);
+  const promise = (async () => {
+    const allAttempts = [
+      { id: 'lite-prebuilt', model: 'gemini-3.8-flash-lite-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+      { id: 'lite-voice', model: 'gemini-3.8-flash-lite-tts', voiceConfig: { voice: voiceName } },
+      { id: 'flash-prebuilt', model: 'gemini-3.8-flash-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+      { id: 'flash-voice', model: 'gemini-3.8-flash-tts', voiceConfig: { voice: voiceName } }
+    ];
+
+    const attempts = preferredTtsAttempt
+      ? [
+          ...allAttempts.filter(a => a.id === preferredTtsAttempt),
+          ...allAttempts.filter(a => a.id !== preferredTtsAttempt)
+        ]
+      : allAttempts;
+
+    let lastError = 'Unknown TTS error';
+
+    for (const attempt of attempts) {
+      try {
+        const data = await postGeminiEndpoint(attempt.model, apiKey, {
+          contents: [{ parts: [{ text }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: attempt.voiceConfig
+            }
+          }
+        });
+
+        const parts = data.candidates?.[0]?.content?.parts || [];
+        const audioPart = parts.find(p => p.inlineData?.data);
+        if (!audioPart) {
+          lastError = `${attempt.model}: 回傳中沒有音訊資料`;
+          continue;
+        }
+
+        const mime = (audioPart.inlineData.mimeType || 'audio/wav').toLowerCase();
+        const b64 = audioPart.inlineData.data;
+        let audioUrl;
+        if (mime.includes('l16') || mime.includes('pcm')) {
+          const rateMatch = mime.match(/rate=(\d+)/);
+          const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+          audioUrl = pcmBase64ToWavUrl(b64, sampleRate);
+        } else {
+          audioUrl = base64ToBlobUrl(b64, mime.split(';')[0] || 'audio/wav');
+        }
+
+        preferredTtsAttempt = attempt.id;
+        ttsCache.set(cacheKey, audioUrl);
+        return audioUrl;
+      } catch (err) {
+        lastError = `${attempt.model}: ${err.message}`;
+      }
+    }
+
+    throw new Error(lastError);
+  })();
+
+  ttsInFlight.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    ttsInFlight.delete(cacheKey);
+  }
 }
 
 function prefetchSpeech(text) {
@@ -608,21 +802,22 @@ function prefetchSpeech(text) {
   if (!apiKey || state.settings.tts !== 'gemini' || !text) return;
   const voiceName = state.settings.voice || 'Aoede';
   const cacheKey = `${voiceName}::${text}`;
-  if (ttsCache.has(cacheKey)) return;
+  if (ttsCache.has(cacheKey) || ttsInFlight.has(cacheKey)) return;
   fetchGeminiTtsAudio(text, apiKey, voiceName).catch(() => {});
 }
 
 async function speakText(text, overrides = {}, btnEl = null) {
   const previewPlayer = document.getElementById('tts-audio-preview');
-  if (currentAudio) {
-    currentAudio.pause();
-    currentAudio = null;
-  }
+  stopAllAudio();
+
   const apiKey = (overrides.apiKey !== undefined ? overrides.apiKey : state.settings.apiKey).trim();
   const ttsMode = overrides.tts || state.settings.tts;
   const voiceName = overrides.voice || state.settings.voice || 'Aoede';
 
   if (apiKey && ttsMode === 'gemini') {
+    // Unlock Web Audio synchronously inside user gesture
+    getAudioContext();
+
     const cacheKey = `${voiceName}::${text}`;
     const isCached = ttsCache.has(cacheKey);
     if (btnEl && !isCached) {
@@ -632,43 +827,71 @@ async function speakText(text, overrides = {}, btnEl = null) {
     if (overrides.showStatus) {
       setTtsStatus(isCached
         ? `⚡ 立即播放快取聲線（${voiceName}）`
-        : `🎙️ 正在產生 Gemini 輕量快速聲線（${voiceName}）...`);
+        : `🎙️ 正在串流播放 Gemini 真人聲線（${voiceName}）...`);
       if (previewPlayer) previewPlayer.classList.add('hidden');
     }
+
+    // Fast path 1: Already cached OR already pre-fetching -> play immediately via Audio
+    if (isCached || ttsInFlight.has(cacheKey)) {
+      try {
+        const audioUrl = await fetchGeminiTtsAudio(text, apiKey, voiceName);
+        if (btnEl && btnEl.dataset.origText) btnEl.textContent = btnEl.dataset.origText;
+        if (overrides.showStatus && previewPlayer) {
+          previewPlayer.src = audioUrl;
+          previewPlayer.playbackRate = state.speed;
+          previewPlayer.classList.remove('hidden');
+          currentAudio = previewPlayer;
+        } else {
+          currentAudio = new Audio(audioUrl);
+          currentAudio.playbackRate = state.speed;
+        }
+        await currentAudio.play();
+        if (overrides.showStatus) setTtsStatus(`✅ 正在播放 Gemini 真人聲線：${voiceName}`);
+        return;
+      } catch (e) {}
+    }
+
+    // Fast path 2: Real-time streaming TTS (starts speaking as soon as first chunk arrives!)
     try {
-      const audioUrl = await fetchGeminiTtsAudio(text, apiKey, voiceName);
-      if (btnEl && btnEl.dataset.origText) {
-        btnEl.textContent = btnEl.dataset.origText;
-      }
-      if (overrides.showStatus && previewPlayer) {
-        previewPlayer.src = audioUrl;
+      const wavUrl = await streamGeminiTtsAndPlay(text, apiKey, voiceName, () => {
+        if (btnEl && btnEl.dataset.origText) btnEl.textContent = btnEl.dataset.origText;
+        if (overrides.showStatus) setTtsStatus(`⚡ 即時串流播放中（${voiceName}）`);
+      });
+      if (overrides.showStatus && previewPlayer && wavUrl) {
+        previewPlayer.src = wavUrl;
         previewPlayer.playbackRate = state.speed;
         previewPlayer.classList.remove('hidden');
-        currentAudio = previewPlayer;
-      } else {
-        currentAudio = new Audio(audioUrl);
-        currentAudio.playbackRate = state.speed;
       }
+      return;
+    } catch (streamErr) {
+      // Fallback to unary Gemini TTS
       try {
-        await currentAudio.play();
-        if (overrides.showStatus) {
-          setTtsStatus(`✅ 正在播放 Gemini 真人聲線：${voiceName}（同句重聽將 0 秒立即播放）`);
+        const audioUrl = await fetchGeminiTtsAudio(text, apiKey, voiceName);
+        if (btnEl && btnEl.dataset.origText) btnEl.textContent = btnEl.dataset.origText;
+        if (overrides.showStatus && previewPlayer) {
+          previewPlayer.src = audioUrl;
+          previewPlayer.playbackRate = state.speed;
+          previewPlayer.classList.remove('hidden');
+          currentAudio = previewPlayer;
+        } else {
+          currentAudio = new Audio(audioUrl);
+          currentAudio.playbackRate = state.speed;
         }
-      } catch (playErr) {
-        if (overrides.showStatus) {
-          setTtsStatus(`✅ Gemini 聲線（${voiceName}）已產生！因瀏覽器自動播放限制，請按下方播放器 ▶ 試聽。`);
+        try {
+          await currentAudio.play();
+          if (overrides.showStatus) setTtsStatus(`✅ 正在播放 Gemini 真人聲線：${voiceName}`);
+        } catch (playErr) {
+          if (overrides.showStatus) setTtsStatus(`✅ 聲線（${voiceName}）已產生，請按下方播放器 ▶ 試聽。`);
         }
+        return;
+      } catch (err) {
+        if (btnEl && btnEl.dataset.origText) btnEl.textContent = btnEl.dataset.origText;
+        if (overrides.showStatus) {
+          setTtsStatus(`⚠️ Gemini 真人語音失敗（${err.message}），已切換為瀏覽器內建語音。`);
+        }
+        speakBrowser(text);
+        return;
       }
-      return;
-    } catch (err) {
-      if (btnEl && btnEl.dataset.origText) {
-        btnEl.textContent = btnEl.dataset.origText;
-      }
-      if (overrides.showStatus) {
-        setTtsStatus(`⚠️ Gemini 真人語音失敗（${err.message}），已切換為瀏覽器內建語音。`);
-      }
-      speakBrowser(text);
-      return;
     }
   }
 
@@ -1057,7 +1280,7 @@ function renderChat() {
             <div class="bubble-ai">
               <div class="bubble-ai-top">
                 <p class="en-text">${escapeHtml(msg.en)}</p>
-                <button class="speak-btn" onclick="speakText('${safeEn}')" title="朗讀這句" aria-label="朗讀這句">🔊</button>
+                <button class="speak-btn" onclick="speakText('${safeEn}', {}, this)" title="朗讀這句" aria-label="朗讀這句">🔊</button>
               </div>
               ${state.showZh ? `<p class="zh-text">${escapeHtml(msg.zh)}</p>` : ''}
             </div>
@@ -1080,7 +1303,7 @@ function renderChat() {
               </div>
               <div class="correction-box">
                 <span class="correction-en">${escapeHtml(corr.corrected)}</span>
-                <button class="speak-btn" onclick="speakText('${safeCorr}')" title="聽正確說法">🔊</button>
+                <button class="speak-btn" onclick="speakText('${safeCorr}', {}, this)" title="聽正確說法">🔊</button>
               </div>
               <p class="correction-exp">${escapeHtml(corr.explanation)}</p>
             </div>

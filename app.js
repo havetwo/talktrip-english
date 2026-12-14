@@ -408,12 +408,18 @@ async function postGeminiEndpoint(model, apiKey, payload) {
       preferredEndpointIndex = idx;
       return await res.json();
     }
+    if (res.status === 429) {
+      throw new Error('免費額度剛才請求太頻繁，請稍等 15～30 秒再試');
+    }
     let detail = `HTTP ${res.status}`;
     try {
       const errJson = await res.json();
       if (errJson?.error?.message) detail = errJson.error.message;
     } catch (e) {}
     lastDetail = detail;
+    if (res.status !== 400 && res.status !== 401 && res.status !== 403) {
+      break;
+    }
   }
   throw new Error(lastDetail);
 }

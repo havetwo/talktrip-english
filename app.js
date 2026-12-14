@@ -392,14 +392,20 @@ async function postGeminiEndpoint(model, apiKey, payload) {
     });
   }
 
+  const order = (preferredEndpointIndex !== null && endpoints[preferredEndpointIndex])
+    ? [preferredEndpointIndex, ...endpoints.map((_, i) => i).filter(i => i !== preferredEndpointIndex)]
+    : endpoints.map((_, i) => i);
+
   let lastDetail = 'Unknown error';
-  for (const ep of endpoints) {
+  for (const idx of order) {
+    const ep = endpoints[idx];
     const res = await fetch(ep.url, {
       method: 'POST',
       headers: ep.headers,
       body: JSON.stringify(payload)
     });
     if (res.ok) {
+      preferredEndpointIndex = idx;
       return await res.json();
     }
     let detail = `HTTP ${res.status}`;
@@ -529,13 +535,31 @@ function setTtsStatus(msg) {
   }
 }
 
+const ttsCache = new Map();
+let preferredTtsAttempt = null;
+let preferredEndpointIndex = null;
+
 async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
-  const attempts = [
-    { model: 'gemini-3.8-flash-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
-    { model: 'gemini-3.8-flash-tts', voiceConfig: { voice: voiceName } },
-    { model: 'gemini-3.8-flash-lite-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
-    { model: 'gemini-3.8-flash-lite-tts', voiceConfig: { voice: voiceName } }
+  const cacheKey = `${voiceName}::${text}`;
+  if (ttsCache.has(cacheKey)) {
+    return ttsCache.get(cacheKey);
+  }
+
+  const allAttempts = [
+    { id: 'lite-prebuilt', model: 'gemini-3.8-flash-lite-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+    { id: 'lite-voice', model: 'gemini-3.8-flash-lite-tts', voiceConfig: { voice: voiceName } },
+    { id: 'flash-prebuilt', model: 'gemini-3.8-flash-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+    { id: 'flash-voice', model: 'gemini-3.8-flash-tts', voiceConfig: { voice: voiceName } }
   ];
+
+  // Try the previously working model/format first to eliminate wasted round-trips
+  const attempts = preferredTtsAttempt
+    ? [
+        ...allAttempts.filter(a => a.id === preferredTtsAttempt),
+        ...allAttempts.filter(a => a.id !== preferredTtsAttempt)
+      ]
+    : allAttempts;
+
   let lastError = 'Unknown TTS error';
 
   for (const attempt of attempts) {
@@ -559,12 +583,18 @@ async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
 
       const mime = (audioPart.inlineData.mimeType || 'audio/wav').toLowerCase();
       const b64 = audioPart.inlineData.data;
+      let audioUrl;
       if (mime.includes('l16') || mime.includes('pcm')) {
         const rateMatch = mime.match(/rate=(\d+)/);
         const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-        return pcmBase64ToWavUrl(b64, sampleRate);
+        audioUrl = pcmBase64ToWavUrl(b64, sampleRate);
+      } else {
+        audioUrl = base64ToBlobUrl(b64, mime.split(';')[0] || 'audio/wav');
       }
-      return base64ToBlobUrl(b64, mime.split(';')[0] || 'audio/wav');
+
+      preferredTtsAttempt = attempt.id;
+      ttsCache.set(cacheKey, audioUrl);
+      return audioUrl;
     } catch (err) {
       lastError = `${attempt.model}: ${err.message}`;
     }
@@ -573,7 +603,16 @@ async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
   throw new Error(lastError);
 }
 
-async function speakText(text, overrides = {}) {
+function prefetchSpeech(text) {
+  const apiKey = state.settings.apiKey.trim();
+  if (!apiKey || state.settings.tts !== 'gemini' || !text) return;
+  const voiceName = state.settings.voice || 'Aoede';
+  const cacheKey = `${voiceName}::${text}`;
+  if (ttsCache.has(cacheKey)) return;
+  fetchGeminiTtsAudio(text, apiKey, voiceName).catch(() => {});
+}
+
+async function speakText(text, overrides = {}, btnEl = null) {
   const previewPlayer = document.getElementById('tts-audio-preview');
   if (currentAudio) {
     currentAudio.pause();
@@ -584,12 +623,23 @@ async function speakText(text, overrides = {}) {
   const voiceName = overrides.voice || state.settings.voice || 'Aoede';
 
   if (apiKey && ttsMode === 'gemini') {
+    const cacheKey = `${voiceName}::${text}`;
+    const isCached = ttsCache.has(cacheKey);
+    if (btnEl && !isCached) {
+      btnEl.dataset.origText = btnEl.textContent;
+      btnEl.textContent = '⏳';
+    }
     if (overrides.showStatus) {
-      setTtsStatus(`🎙️ 正在向 Gemini 請求真人聲線（${voiceName}），請稍候 1～2 秒...`);
+      setTtsStatus(isCached
+        ? `⚡ 立即播放快取聲線（${voiceName}）`
+        : `🎙️ 正在產生 Gemini 輕量快速聲線（${voiceName}）...`);
       if (previewPlayer) previewPlayer.classList.add('hidden');
     }
     try {
       const audioUrl = await fetchGeminiTtsAudio(text, apiKey, voiceName);
+      if (btnEl && btnEl.dataset.origText) {
+        btnEl.textContent = btnEl.dataset.origText;
+      }
       if (overrides.showStatus && previewPlayer) {
         previewPlayer.src = audioUrl;
         previewPlayer.playbackRate = state.speed;
@@ -602,7 +652,7 @@ async function speakText(text, overrides = {}) {
       try {
         await currentAudio.play();
         if (overrides.showStatus) {
-          setTtsStatus(`✅ 正在播放 Gemini 真人聲線：${voiceName}`);
+          setTtsStatus(`✅ 正在播放 Gemini 真人聲線：${voiceName}（同句重聽將 0 秒立即播放）`);
         }
       } catch (playErr) {
         if (overrides.showStatus) {
@@ -611,6 +661,9 @@ async function speakText(text, overrides = {}) {
       }
       return;
     } catch (err) {
+      if (btnEl && btnEl.dataset.origText) {
+        btnEl.textContent = btnEl.dataset.origText;
+      }
       if (overrides.showStatus) {
         setTtsStatus(`⚠️ Gemini 真人語音失敗（${err.message}），已切換為瀏覽器內建語音。`);
       }
@@ -624,7 +677,7 @@ async function speakText(text, overrides = {}) {
     setTtsStatus(
       !apiKey
         ? 'ℹ️ 尚未填入 Gemini API Key，目前播放的是「瀏覽器內建語音」。'
-        : 'ℹ️ 目前選擇的是「瀏覽器內建語音」，切換為「Gemini 真人語音」就能聽到不同聲線！'
+        : 'ℹ️ 目前選擇的是「瀏覽器內建語音」，零等待立即發音！'
     );
   }
   speakBrowser(text);
@@ -859,6 +912,7 @@ function startScenario(scenarioId) {
   renderChat();
   renderHints();
   document.getElementById('hint-panel').classList.add('hidden');
+  prefetchSpeech(first.aiEn);
 }
 
 function resetScenario() {

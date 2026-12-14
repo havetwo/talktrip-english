@@ -174,8 +174,8 @@
           <div class="form-group">
             <label for="setting-model">Gemini 對話模型</label>
             <select id="setting-model" class="form-select">
-              <option value="gemini-2.5-flash">Gemini 2.5 Flash（推薦・快速省額度）</option>
-              <option value="gemini-2.5-pro">Gemini 2.5 Pro（糾錯解析最細膩）</option>
+              <option value="gemini-3.8-flash">Gemini 3.8 Flash（推薦・最新快速）</option>
+              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite（超省額度）</option>
             </select>
           </div>
         </div>
@@ -191,7 +191,7 @@
 
           <div class="form-group">
             <label for="setting-voice">Gemini 真人聲線</label>
-            <select id="setting-voice" class="form-select">
+            <select id="setting-voice" class="form-select" onchange="onVoiceSelectChange()">
               <option value="Aoede">Aoede（溫柔自然女聲）</option>
               <option value="Kore">Kore（清晰明亮女聲）</option>
               <option value="Puck">Puck（親切活潑男聲）</option>
@@ -201,9 +201,10 @@
 
         <div class="form-actions">
           <button class="btn-primary" onclick="saveSettings()">💾 儲存設定</button>
-          <button class="btn-secondary" onclick="speakText('Welcome! Where are you traveling today?')">🔊 試聽發音</button>
+          <button class="btn-secondary" onclick="testVoicePreview()">🔊 試聽目前聲線</button>
           <span id="settings-toast" class="toast hidden">✓ 已儲存！</span>
         </div>
+        <p id="tts-status" class="help-text hidden"></p>
       </div>
 
       <div class="card form-card">

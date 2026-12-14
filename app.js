@@ -541,8 +541,27 @@ let preferredTtsAttempt = null;
 let preferredEndpointIndex = null;
 let audioCtx = null;
 let activeStreamSources = [];
+let speakRequestId = 0;
+let activeSpeakKey = null;
+let activeTtsAbort = null;
+let activeSpeakBtn = null;
+
+function restoreBtn(btn) {
+  if (btn && btn.dataset.origText) {
+    btn.textContent = btn.dataset.origText;
+    delete btn.dataset.origText;
+  }
+}
 
 function stopAllAudio() {
+  if (activeTtsAbort) {
+    try { activeTtsAbort.abort(); } catch (e) {}
+    activeTtsAbort = null;
+  }
+  activeSpeakKey = null;
+  restoreBtn(activeSpeakBtn);
+  activeSpeakBtn = null;
+
   if (currentAudio) {
     currentAudio.pause();
     currentAudio = null;
@@ -551,6 +570,9 @@ function stopAllAudio() {
     try { s.stop(); } catch (e) {}
   });
   activeStreamSources = [];
+  if ('speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+  }
 }
 
 function getAudioContext() {
@@ -617,7 +639,7 @@ function buildTtsEndpoint(model, apiKey, streaming) {
   };
 }
 
-async function streamGeminiTtsAndPlay(text, apiKey, voiceName, onFirstAudio) {
+async function streamGeminiTtsAndPlay(text, apiKey, voiceName, myReqId, signal, onFirstAudio) {
   const ctx = getAudioContext();
   if (!ctx || !window.ReadableStream) throw new Error('Streaming audio not supported');
 
@@ -632,6 +654,7 @@ async function streamGeminiTtsAndPlay(text, apiKey, voiceName, onFirstAudio) {
   const res = await fetch(ep.url, {
     method: 'POST',
     headers: ep.headers,
+    signal,
     body: JSON.stringify({
       contents: [{ parts: [{ text }] }],
       generationConfig: {
@@ -654,6 +677,7 @@ async function streamGeminiTtsAndPlay(text, apiKey, voiceName, onFirstAudio) {
   const collectedPcm = [];
 
   const schedulePcm = (rawBytes) => {
+    if (myReqId !== speakRequestId) return;
     let bytes = rawBytes;
     if (bytes.length >= 44 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
       bytes = bytes.subarray(44);
@@ -688,6 +712,10 @@ async function streamGeminiTtsAndPlay(text, apiKey, voiceName, onFirstAudio) {
   };
 
   while (true) {
+    if (myReqId !== speakRequestId) {
+      try { reader.cancel(); } catch (e) {}
+      return null;
+    }
     const { value, done } = await reader.read();
     if (done) break;
     sseBuf += decoder.decode(value, { stream: true });
@@ -714,6 +742,7 @@ async function streamGeminiTtsAndPlay(text, apiKey, voiceName, onFirstAudio) {
     }
   }
 
+  if (myReqId !== speakRequestId) return null;
   if (!playedAny) throw new Error('Stream returned no audio');
 
   const cacheKey = `${voiceName}::${text}`;
@@ -808,17 +837,26 @@ function prefetchSpeech(text) {
 
 async function speakText(text, overrides = {}, btnEl = null) {
   const previewPlayer = document.getElementById('tts-audio-preview');
-  stopAllAudio();
-
   const apiKey = (overrides.apiKey !== undefined ? overrides.apiKey : state.settings.apiKey).trim();
   const ttsMode = overrides.tts || state.settings.tts;
   const voiceName = overrides.voice || state.settings.voice || 'Aoede';
+  const cacheKey = `${voiceName}::${text}`;
+
+  // Ignore rapid duplicate clicks on the EXACT same button while it is already loading
+  if (activeSpeakKey === cacheKey && activeTtsAbort) {
+    return;
+  }
+
+  const myReqId = ++speakRequestId;
+  stopAllAudio();
 
   if (apiKey && ttsMode === 'gemini') {
-    // Unlock Web Audio synchronously inside user gesture
     getAudioContext();
+    const abortCtrl = new AbortController();
+    activeTtsAbort = abortCtrl;
+    activeSpeakKey = cacheKey;
+    activeSpeakBtn = btnEl;
 
-    const cacheKey = `${voiceName}::${text}`;
     const isCached = ttsCache.has(cacheKey);
     if (btnEl && !isCached) {
       btnEl.dataset.origText = btnEl.textContent;
@@ -831,11 +869,14 @@ async function speakText(text, overrides = {}, btnEl = null) {
       if (previewPlayer) previewPlayer.classList.add('hidden');
     }
 
-    // Fast path 1: Already cached OR already pre-fetching -> play immediately via Audio
+    // Fast path 1: Already cached OR already pre-fetching
     if (isCached || ttsInFlight.has(cacheKey)) {
       try {
         const audioUrl = await fetchGeminiTtsAudio(text, apiKey, voiceName);
-        if (btnEl && btnEl.dataset.origText) btnEl.textContent = btnEl.dataset.origText;
+        if (myReqId !== speakRequestId) return;
+        restoreBtn(btnEl);
+        activeTtsAbort = null;
+        activeSpeakKey = null;
         if (overrides.showStatus && previewPlayer) {
           previewPlayer.src = audioUrl;
           previewPlayer.playbackRate = state.speed;
@@ -848,15 +889,21 @@ async function speakText(text, overrides = {}, btnEl = null) {
         await currentAudio.play();
         if (overrides.showStatus) setTtsStatus(`✅ 正在播放 Gemini 真人聲線：${voiceName}`);
         return;
-      } catch (e) {}
+      } catch (e) {
+        if (myReqId !== speakRequestId) return;
+      }
     }
 
-    // Fast path 2: Real-time streaming TTS (starts speaking as soon as first chunk arrives!)
+    // Fast path 2: Real-time streaming TTS
     try {
-      const wavUrl = await streamGeminiTtsAndPlay(text, apiKey, voiceName, () => {
-        if (btnEl && btnEl.dataset.origText) btnEl.textContent = btnEl.dataset.origText;
+      const wavUrl = await streamGeminiTtsAndPlay(text, apiKey, voiceName, myReqId, abortCtrl.signal, () => {
+        if (myReqId !== speakRequestId) return;
+        restoreBtn(btnEl);
         if (overrides.showStatus) setTtsStatus(`⚡ 即時串流播放中（${voiceName}）`);
       });
+      if (myReqId !== speakRequestId) return;
+      activeTtsAbort = null;
+      activeSpeakKey = null;
       if (overrides.showStatus && previewPlayer && wavUrl) {
         previewPlayer.src = wavUrl;
         previewPlayer.playbackRate = state.speed;
@@ -864,10 +911,14 @@ async function speakText(text, overrides = {}, btnEl = null) {
       }
       return;
     } catch (streamErr) {
+      if (myReqId !== speakRequestId || abortCtrl.signal.aborted) return;
       // Fallback to unary Gemini TTS
       try {
         const audioUrl = await fetchGeminiTtsAudio(text, apiKey, voiceName);
-        if (btnEl && btnEl.dataset.origText) btnEl.textContent = btnEl.dataset.origText;
+        if (myReqId !== speakRequestId) return;
+        restoreBtn(btnEl);
+        activeTtsAbort = null;
+        activeSpeakKey = null;
         if (overrides.showStatus && previewPlayer) {
           previewPlayer.src = audioUrl;
           previewPlayer.playbackRate = state.speed;
@@ -885,7 +936,10 @@ async function speakText(text, overrides = {}, btnEl = null) {
         }
         return;
       } catch (err) {
-        if (btnEl && btnEl.dataset.origText) btnEl.textContent = btnEl.dataset.origText;
+        if (myReqId !== speakRequestId) return;
+        restoreBtn(btnEl);
+        activeTtsAbort = null;
+        activeSpeakKey = null;
         if (overrides.showStatus) {
           setTtsStatus(`⚠️ Gemini 真人語音失敗（${err.message}），已切換為瀏覽器內建語音。`);
         }
@@ -895,6 +949,7 @@ async function speakText(text, overrides = {}, btnEl = null) {
     }
   }
 
+  if (myReqId !== speakRequestId) return;
   if (overrides.showStatus) {
     if (previewPlayer) previewPlayer.classList.add('hidden');
     setTtsStatus(
@@ -1191,6 +1246,9 @@ async function sendMessage() {
       renderChat();
       renderHints();
       speakText(result.replyEn);
+      if (userMsg.correction?.corrected) {
+        setTimeout(() => prefetchSpeech(userMsg.correction.corrected), 1500);
+      }
       return;
     } catch (err) {
       document.getElementById('voice-status').textContent =

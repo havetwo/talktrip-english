@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="TalkTrip 出國英語口說教練 — 每日 AI 真人發音對話、即時溫和糾錯、錯題本口說跟讀測驗與每日打卡紀錄。" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="TalkTrip" />
+  <meta name="theme-color" content="#FFFFFF" />
+  <title>TalkTrip — 出國英語口說教練</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- Top Header -->
+  <header class="app-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">TT</div>
+        <div class="brand-text">
+          <h1>TalkTrip 口說教練</h1>
+          <div class="status-row">
+            <span id="mode-indicator" class="status-pill">免費體驗模式</span>
+            <button id="header-level-btn" class="level-badge" onclick="switchTab('settings')" title="點擊切換英文程度">
+              程度：A1+
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="主選單">
+        <button id="tab-chat" class="nav-tab active" onclick="switchTab('chat')">對話</button>
+        <button id="tab-notebook" class="nav-tab" onclick="switchTab('notebook')">
+          錯題本
+          <span id="notebook-badge" class="badge">3</span>
+        </button>
+        <button id="tab-settings" class="nav-tab" onclick="switchTab('settings')">設定</button>
+      </nav>
+    </div>
+
+    <!-- Daily Check-in Streak Strip -->
+    <div class="streak-bar">
+      <div class="container streak-inner">
+        <div class="streak-stats">
+          <span class="streak-fire">🔥 連續 <strong id="streak-days">0</strong> 天</span>
+          <span class="streak-divider">｜</span>
+          <span class="streak-today">今日練習 <strong id="today-count">0</strong> / 5 句</span>
+          <span id="today-goal-badge" class="goal-badge hidden">🎉 今日達標</span>
+        </div>
+        <div id="week-dots" class="week-dots" aria-label="最近 7 天打卡紀錄"></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="app-main container">
+
+    <!-- ==================== VIEW 1: CHAT ==================== -->
+    <section id="view-chat" class="view view-chat">
+      <!-- Scenario Picker + Controls -->
+      <div class="toolbar">
+        <div id="scenario-list" class="chip-row no-scrollbar" role="tablist" aria-label="練習情境"></div>
+
+        <div class="controls-row">
+          <div class="controls-group">
+            <button id="btn-speed" class="ctrl-btn" onclick="toggleSpeed()">🐢 語速：0.8x 慢速</button>
+            <button id="btn-zh" class="ctrl-btn" onclick="toggleChinese()">中文字幕：開</button>
+          </div>
+          <button class="ctrl-btn ghost" onclick="resetScenario()">↻ 重新開始</button>
+        </div>
+      </div>
+
+      <!-- Level-up Suggestion Banner (Hidden until earned) -->
+      <div id="levelup-banner" class="levelup-banner hidden">
+        <span>🌟 你已經練得很穩了！要不要把外師難度升級到下一級？</span>
+        <div class="levelup-actions">
+          <button class="btn-small-primary" onclick="upgradeLevel()">立即升級</button>
+          <button class="btn-small-ghost" onclick="dismissLevelUp()">先不用</button>
+        </div>
+      </div>
+
+      <!-- Messages Area -->
+      <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+      <!-- Hint Drawer -->
+      <div id="hint-panel" class="hint-panel hidden">
+        <div class="hint-header">
+          <span>💡 卡關提示（點句子填入，點喇叭先聽）</span>
+          <button class="text-btn" onclick="toggleHints(false)">收起</button>
+        </div>
+        <div id="hint-items" class="hint-items"></div>
+      </div>
+
+      <!-- Bottom Input Bar -->
+      <div class="input-bar">
+        <div class="input-meta">
+          <button class="link-btn" onclick="toggleHints()">💡 不知道怎麼回？看參考句</button>
+          <span id="voice-status" class="voice-status">按左邊麥克風開口說，或直接打字</span>
+        </div>
+
+        <div class="input-row">
+          <button id="btn-mic" class="mic-btn" onclick="toggleVoiceInput()" aria-label="語音輸入英文" title="點擊開始說英文">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" y1="19" x2="12" y2="23"/>
+              <line x1="8" y1="23" x2="16" y2="23"/>
+            </svg>
+          </button>
+
+          <input
+            id="chat-input"
+            type="text"
+            class="chat-input"
+            placeholder="輸入英文，或按麥克風開口說..."
+            autocomplete="off"
+            onkeydown="if(event.key==='Enter') sendMessage()"
+          />
+
+          <button id="btn-send" class="send-btn" onclick="sendMessage()">送出</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: NOTEBOOK ==================== -->
+    <section id="view-notebook" class="view view-pad hidden">
+      <div class="section-header">
+        <div>
+          <h2>我的專屬錯題本</h2>
+          <p class="subtitle">點 🔊 聽示範發音，點 🎤 直接進行口說跟讀測驗</p>
+        </div>
+        <button id="btn-mask" class="ctrl-btn" onclick="toggleMaskAnswers()">🙈 遮住答案複習：關</button>
+      </div>
+
+      <div id="notebook-filters" class="chip-row no-scrollbar"></div>
+      <div id="notebook-list" class="notebook-list"></div>
+    </section>
+
+    <!-- ==================== VIEW 3: SETTINGS ==================== -->
+    <section id="view-settings" class="view view-pad hidden">
+      <div class="section-header">
+        <div>
+          <h2>Gemini 外師與程度設定</h2>
+          <p class="subtitle">貼上 Gemini API Key 即可開啟無限自由對話與真人發音</p>
+        </div>
+      </div>
+
+      <div class="card form-card">
+        <div class="form-group">
+          <label for="setting-apikey">Google Gemini API Key</label>
+          <input
+            id="setting-apikey"
+            type="password"
+            class="form-input"
+            placeholder="貼上你的 Gemini API Key（留白則使用免費體驗模式）"
+          />
+          <p class="help-text">
+            🔒 Key 只會安全儲存在你自己的瀏覽器本機，不會上傳到任何伺服器。
+          </p>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="setting-level">我的目前英文程度（外師會自動配合難度）</label>
+            <select id="setting-level" class="form-select">
+              <option value="A1+">A1+ 基礎入門（超簡單短句・推薦起步）</option>
+              <option value="A2">A2 旅遊生存（日常完整對話）</option>
+              <option value="B1">B1 順暢溝通（自然延伸話題）</option>
+              <option value="B2">B2 進階流利（道地口語與慣用語）</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="setting-model">Gemini 對話模型</label>
+            <select id="setting-model" class="form-select">
+              <option value="gemini-2.5-flash">Gemini 2.5 Flash（推薦・快速省額度）</option>
+              <option value="gemini-2.5-pro">Gemini 2.5 Pro（糾錯解析最細膩）</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="setting-tts">英文發音來源</label>
+            <select id="setting-tts" class="form-select">
+              <option value="gemini">Gemini 真人語音（需 Key，失敗自動備援）</option>
+              <option value="browser">瀏覽器內建語音（即時・零等待）</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="setting-voice">Gemini 真人聲線</label>
+            <select id="setting-voice" class="form-select">
+              <option value="Aoede">Aoede（溫柔自然女聲）</option>
+              <option value="Kore">Kore（清晰明亮女聲）</option>
+              <option value="Puck">Puck（親切活潑男聲）</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button class="btn-primary" onclick="saveSettings()">💾 儲存設定</button>
+          <button class="btn-secondary" onclick="speakText('Welcome! Where are you traveling today?')">🔊 試聽發音</button>
+          <span id="settings-toast" class="toast hidden">✓ 已儲存！</span>
+        </div>
+      </div>
+
+      <div class="card form-card">
+        <h3>📱 手機使用小技巧</h3>
+        <p class="help-text">
+          在手機瀏覽器（iPhone Safari 或 Android Chrome）打開這個網址後，點「分享 → 加入主畫面」，以後點圖示就能像 App 一樣直接開口練英文！
+        </p>
+      </div>
+
+      <div class="card form-card">
+        <h3>📦 錯題本備份與跨裝置同步</h3>
+        <p class="help-text">想把電腦跟手機的錯題本同步，可以匯出成 JSON 檔案再匯入。</p>
+        <div class="form-actions">
+          <button class="btn-secondary" onclick="exportNotebook()">⬇️ 匯出錯題本</button>
+          <label class="btn-secondary file-label">
+            ⬆️ 匯入錯題本
+            <input type="file" accept=".json" onchange="importNotebook(event)" hidden />
+          </label>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

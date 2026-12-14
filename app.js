@@ -1,0 +1,1135 @@
+// ==================== SCENARIOS & LEVELS ====================
+const LEVEL_GUIDE = {
+  'A1+': {
+    label: 'A1+ 基礎入門',
+    next: 'A2',
+    prompt: 'CEFR A1+ (upper beginner). Use very simple everyday words and 1-2 short, clear sentences. Be super encouraging.'
+  },
+  'A2': {
+    label: 'A2 旅遊生存',
+    next: 'B1',
+    prompt: 'CEFR A2 (elementary travel survival). Use practical everyday travel vocabulary and 2 natural sentences. Gently introduce common phrases.'
+  },
+  'B1': {
+    label: 'B1 順暢溝通',
+    next: 'B2',
+    prompt: 'CEFR B1 (intermediate). Use natural conversational English with 2-3 sentences, follow-up questions, and natural transitions.'
+  },
+  'B2': {
+    label: 'B2 進階流利',
+    next: null,
+    prompt: 'CEFR B2 (upper intermediate). Speak like a friendly native speaker using natural idioms, nuances, and deeper follow-up questions.'
+  }
+};
+
+const SCENARIOS = [
+  {
+    id: 'customs',
+    label: '✈️ 機場海關',
+    role: '海關人員',
+    promptContext: 'You are a friendly airport immigration officer welcoming a Taiwanese traveler. Ask realistic customs questions and naturally extend the conversation (luggage, transit, local recommendations).',
+    steps: [
+      {
+        aiEn: "Good afternoon! May I see your passport, please? What is the purpose of your visit?",
+        aiZh: "午安！請讓我看一下你的護照。請問你這次來訪的目的是什麼？",
+        hints: [
+          { en: "Here is my passport. I'm here for sightseeing.", zh: "這是我的護照。我是來觀光的。" },
+          { en: "I'm here on vacation for five days.", zh: "我是來度假五天的。" }
+        ]
+      },
+      {
+        aiEn: "Great! How long will you be staying, and where will you stay?",
+        aiZh: "太好了！你預計停留多久？會住在哪裡呢？",
+        hints: [
+          { en: "I will stay for five days at a hotel downtown.", zh: "我會待五天，住在市區的飯店。" },
+          { en: "For one week. I'm staying near the main station.", zh: "待一週，我住在主車站附近。" }
+        ]
+      },
+      {
+        aiEn: "Everything looks good. Enjoy your trip!",
+        aiZh: "一切都沒問題。祝你旅途愉快！",
+        hints: [
+          { en: "Thank you very much! Have a nice day.", zh: "非常謝謝你！祝你有美好的一天。" }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'hotel',
+    label: '🏨 飯店入住',
+    role: '飯店櫃檯',
+    promptContext: 'You are a friendly hotel front-desk receptionist helping a Taiwanese traveler check in, ask about breakfast, Wi-Fi, late checkout, or nearby food.',
+    steps: [
+      {
+        aiEn: "Welcome to Sun Hotel! Do you have a reservation?",
+        aiZh: "歡迎來到太陽飯店！請問你有訂房嗎？",
+        hints: [
+          { en: "Yes, I have a reservation under my name.", zh: "有的，我有以我的名字訂房。" },
+          { en: "Hi, I'd like to check in, please.", zh: "你好，我想辦理入住。" }
+        ]
+      },
+      {
+        aiEn: "Got it! Here is your room key. Breakfast is from 7 to 10 AM. Do you have any questions?",
+        aiZh: "找到了！這是你的房卡。早餐是早上 7 點到 10 點。請問有什麼問題嗎？",
+        hints: [
+          { en: "What is the Wi-Fi password?", zh: "請問 Wi-Fi 密碼是什麼？" },
+          { en: "Where is the elevator? Thank you!", zh: "請問電梯在哪裡？謝謝！" }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'restaurant',
+    label: '🍜 餐廳點餐',
+    role: '餐廳服務生',
+    promptContext: 'You are a warm, helpful waiter at a casual restaurant abroad serving a Taiwanese traveler. Chat naturally about menu recommendations, drinks, allergies, or paying the bill.',
+    steps: [
+      {
+        aiEn: "Hi there! Are you ready to order, or do you need a few more minutes?",
+        aiZh: "你好！請問準備好點餐了嗎，還是需要再看幾分鐘？",
+        hints: [
+          { en: "I'm ready to order. I'd like a cheeseburger and iced tea, please.", zh: "我準備好了，我想要一份起司漢堡和冰紅茶。" },
+          { en: "What do you recommend here?", zh: "請問你推薦這裡的什麼餐點？" }
+        ]
+      },
+      {
+        aiEn: "Good choice! Would you like anything else, like a drink or dessert?",
+        aiZh: "好選擇！還需要其他東西嗎，例如飲料或甜點？",
+        hints: [
+          { en: "Just water, please. That's all.", zh: "只要水就好，這樣就夠了。" },
+          { en: "Could I have a cup of hot coffee, please?", zh: "可以給我一杯熱咖啡嗎？" }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'directions',
+    label: '🚇 問路搭車',
+    role: '熱心路人',
+    promptContext: 'You are a friendly local helping a Taiwanese tourist find the subway, buy tickets, or discover cool places nearby.',
+    steps: [
+      {
+        aiEn: "Hi! You look a bit lost. Can I help you find somewhere?",
+        aiZh: "嗨！你看起來有點迷路，需要我幫你找地方嗎？",
+        hints: [
+          { en: "Excuse me, how do I get to the subway station?", zh: "不好意思，請問地鐵站怎麼走？" },
+          { en: "Yes, please! Where is the nearest bus stop?", zh: "好的謝謝！請問最近的公車站在哪裡？" }
+        ]
+      },
+      {
+        aiEn: "Just go straight for two blocks and turn left. It's right next to the coffee shop!",
+        aiZh: "直走兩個街口再左轉，就在咖啡店旁邊喔！",
+        hints: [
+          { en: "Go straight and turn left. Got it, thank you so much!", zh: "直走再左轉，了解了，非常謝謝你！" }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'shopping',
+    label: '🛍️ 購物結帳',
+    role: '店員',
+    promptContext: 'You are a polite shop assistant abroad helping a Taiwanese tourist shop for souvenirs, clothes, sizes, tax-free refund, or payment.',
+    steps: [
+      {
+        aiEn: "Hello! Welcome in. Are you looking for anything special today?",
+        aiZh: "你好！歡迎光臨。今天有在找什麼特別的東西嗎？",
+        hints: [
+          { en: "I'm just looking around, thank you.", zh: "我只是先隨便看看，謝謝。" },
+          { en: "How much is this T-shirt? Do you have a medium size?", zh: "這件 T 恤多少錢？有 M 號嗎？" }
+        ]
+      },
+      {
+        aiEn: "It's 25 dollars! Would you like to pay by cash or credit card?",
+        aiZh: "這件 25 美元！請問你想用現金還是信用卡付款？",
+        hints: [
+          { en: "I'll pay by credit card, please.", zh: "我想用信用卡付款，謝謝。" },
+          { en: "Cash, please. Can I have a bag?", zh: "付現金，可以給我一個袋子嗎？" }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'chat',
+    label: '🎮 自由閒聊',
+    role: '外國朋友',
+    promptContext: 'You are a friendly foreign friend chatting casually with a Taiwanese learner who enjoys video games, reading, movies, and traveling. Keep the conversation flowing endlessly with interesting follow-ups.',
+    steps: [
+      {
+        aiEn: "Hey! Nice to meet you. What do you usually do on weekends?",
+        aiZh: "嗨！很高興認識你。你週末通常都做些什麼呢？",
+        hints: [
+          { en: "I usually stay at home and play video games.", zh: "我通常待在家裡玩電動。" },
+          { en: "I like to read books and watch movies on weekends.", zh: "我週末喜歡看書和看電影。" }
+        ]
+      },
+      {
+        aiEn: "That sounds awesome! What kind of video games or movies do you like?",
+        aiZh: "聽起來很棒！你喜歡哪一類的電玩或電影呢？",
+        hints: [
+          { en: "I like action games because they are exciting.", zh: "我喜歡動作遊戲，因為很刺激。" },
+          { en: "I play video games because they help me relax.", zh: "我玩電玩是因為它能幫我放鬆。" }
+        ]
+      }
+    ]
+  }
+];
+
+const DEFAULT_NOTEBOOK = [
+  {
+    id: 'init-1',
+    category: '時態',
+    original: 'I was very tired last night, so I go to bed early.',
+    corrected: 'I was very tired last night, so I went to bed early.',
+    explanation: '句中有 last night（昨晚），動詞 go 要用過去式 went。',
+    learned: false
+  },
+  {
+    id: 'init-2',
+    category: '介係詞',
+    original: 'She has lived in Taipei during five years.',
+    corrected: 'She has lived in Taipei for five years.',
+    explanation: '表示「持續多久時間」（五年），固定搭配 for + 一段時間。',
+    learned: false
+  },
+  {
+    id: 'init-3',
+    category: '中式英文',
+    original: 'I usually play tv game and reading, because this thing let me feel life.',
+    corrected: 'I usually play video games and read, because these things make me feel alive.',
+    explanation: '電玩說 video games；play 和 read 形式要一致；「有活著的感覺」用 make me feel alive。',
+    learned: false
+  }
+];
+
+// ==================== STORAGE & STATE ====================
+function getTodayKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem('talktrip_settings_v3') || '{}');
+    return {
+      apiKey: s.apiKey || '',
+      level: s.level || 'A1+',
+      model: s.model || 'gemini-2.5-flash',
+      tts: s.tts || 'gemini',
+      voice: s.voice || 'Aoede'
+    };
+  } catch (e) {
+    return { apiKey: '', level: 'A1+', model: 'gemini-2.5-flash', tts: 'gemini', voice: 'Aoede' };
+  }
+}
+
+function loadNotebook() {
+  try {
+    const saved = localStorage.getItem('talktrip_notebook_v1');
+    return saved ? JSON.parse(saved) : [...DEFAULT_NOTEBOOK];
+  } catch (e) {
+    return [...DEFAULT_NOTEBOOK];
+  }
+}
+
+function loadPractice() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('talktrip_practice_v1') || '{}');
+    return {
+      dailyCounts: saved.dailyCounts || {},
+      dismissedLevelUp: saved.dismissedLevelUp || ''
+    };
+  } catch (e) {
+    return { dailyCounts: {}, dismissedLevelUp: '' };
+  }
+}
+
+let state = {
+  activeTab: 'chat',
+  scenarioId: 'customs',
+  stepIndex: 0,
+  speed: 0.8,
+  showZh: true,
+  showHints: false,
+  maskAnswers: false,
+  notebookFilter: '全部',
+  messages: [],
+  currentHints: [],
+  notebook: loadNotebook(),
+  settings: loadSettings(),
+  practice: loadPractice(),
+  isRecording: false,
+  isLoading: false,
+  activeQuizId: null,
+  quizResults: {}
+};
+
+function saveNotebook() {
+  try {
+    localStorage.setItem('talktrip_notebook_v1', JSON.stringify(state.notebook));
+  } catch (e) {}
+  document.getElementById('notebook-badge').textContent = state.notebook.length;
+  checkLevelUpBanner();
+}
+
+function savePractice() {
+  try {
+    localStorage.setItem('talktrip_practice_v1', JSON.stringify(state.practice));
+  } catch (e) {}
+  renderStreakBar();
+  checkLevelUpBanner();
+}
+
+function recordPracticeSentence() {
+  const today = getTodayKey();
+  state.practice.dailyCounts[today] = (state.practice.dailyCounts[today] || 0) + 1;
+  savePractice();
+}
+
+function calculateStreak() {
+  let streak = 0;
+  const cursor = new Date();
+  for (let i = 0; i < 365; i++) {
+    const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`;
+    const count = state.practice.dailyCounts[key] || 0;
+    if (count > 0) {
+      streak++;
+    } else if (i === 0) {
+      // Today not yet practiced, still check yesterday
+    } else {
+      break;
+    }
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+function renderStreakBar() {
+  const today = getTodayKey();
+  const todayCount = state.practice.dailyCounts[today] || 0;
+  const streak = calculateStreak();
+
+  document.getElementById('streak-days').textContent = streak;
+  document.getElementById('today-count').textContent = todayCount;
+  document.getElementById('today-goal-badge').classList.toggle('hidden', todayCount < 5);
+
+  const dayLabels = ['日', '一', '二', '三', '四', '五', '六'];
+  const dots = [];
+  for (let offset = 6; offset >= 0; offset--) {
+    const d = new Date();
+    d.setDate(d.getDate() - offset);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const done = (state.practice.dailyCounts[key] || 0) > 0;
+    const isToday = offset === 0;
+    dots.push(`<div class="day-dot ${done ? 'done' : ''} ${isToday ? 'today' : ''}" title="${key}">${dayLabels[d.getDay()]}</div>`);
+  }
+  document.getElementById('week-dots').innerHTML = dots.join('');
+}
+
+function checkLevelUpBanner() {
+  const banner = document.getElementById('levelup-banner');
+  const nextLevel = LEVEL_GUIDE[state.settings.level]?.next;
+  if (!nextLevel || state.practice.dismissedLevelUp === state.settings.level) {
+    banner.classList.add('hidden');
+    return;
+  }
+  const learnedCount = state.notebook.filter(n => n.learned).length;
+  const totalPracticed = Object.values(state.practice.dailyCounts).reduce((a, b) => a + b, 0);
+  if (learnedCount >= 3 || totalPracticed >= 15) {
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+}
+
+function upgradeLevel() {
+  const nextLevel = LEVEL_GUIDE[state.settings.level]?.next;
+  if (!nextLevel) return;
+  state.settings.level = nextLevel;
+  try {
+    localStorage.setItem('talktrip_settings_v3', JSON.stringify(state.settings));
+  } catch (e) {}
+  updateHeaderStatus();
+  renderSettingsForm();
+  document.getElementById('levelup-banner').classList.add('hidden');
+  alert(`太棒了！外師難度已升級到 ${LEVEL_GUIDE[nextLevel].label}！`);
+}
+
+function dismissLevelUp() {
+  state.practice.dismissedLevelUp = state.settings.level;
+  savePractice();
+}
+
+function updateHeaderStatus() {
+  const el = document.getElementById('mode-indicator');
+  if (state.settings.apiKey.trim()) {
+    el.innerHTML = `<span class="dot dot-green"></span> Gemini 外師已連線`;
+  } else {
+    el.innerHTML = `<span class="dot dot-amber"></span> 免費體驗模式（設定可貼 Key）`;
+  }
+  document.getElementById('header-level-btn').textContent = `程度：${state.settings.level}`;
+}
+
+// ==================== GEMINI API (CHAT + CORRECTION) ====================
+async function callGeminiChat(userText) {
+  const sc = getCurrentScenario();
+  const levelInfo = LEVEL_GUIDE[state.settings.level] || LEVEL_GUIDE['A1+'];
+  const historyText = state.messages.slice(-10).map(m =>
+    m.sender === 'ai' ? `AI (${sc.role}): ${m.en}` : `User: ${m.text}`
+  ).join('\n');
+
+  const systemInstruction = `You are a warm, encouraging English speaking coach roleplaying as "${sc.role}".
+Scenario context: ${sc.promptContext}
+User English level: ${levelInfo.prompt}
+User native language: Traditional Chinese (Taiwan).
+
+Rules:
+1. Reply naturally to keep the conversation going endlessly (never abruptly end the chat unless the user says goodbye).
+2. Match your vocabulary and sentence length strictly to the user's level (${state.settings.level}).
+3. Provide a natural Traditional Chinese (Taiwan) translation of your reply.
+4. Gently check ONLY the user's latest English message for grammar, tense, preposition, vocabulary, or Chinglish errors. If it's already natural and clear, set hasError to false.
+5. Provide 2 helpful suggested next replies (hints) suitable for ${state.settings.level}.
+
+Return ONLY valid JSON matching this schema:
+{
+  "replyEn": "string",
+  "replyZh": "string",
+  "hasError": boolean,
+  "category": "時態 | 介係詞 | 中式英文 | 單字 | 禮貌用法 | 句型擴充",
+  "corrected": "string",
+  "explanation": "string (short, encouraging Traditional Chinese explanation)",
+  "hints": [
+    { "en": "string", "zh": "string" },
+    { "en": "string", "zh": "string" }
+  ]
+}`;
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${state.settings.model}:generateContent`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': state.settings.apiKey.trim()
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{
+        role: 'user',
+        parts: [{ text: `Conversation so far:\n${historyText}\n\nLatest user message to reply to and gently check: "${userText}"` }]
+      }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.7
+      }
+    })
+  });
+
+  if (!res.ok) {
+    throw new Error(`Gemini API HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  let rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  rawText = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  return JSON.parse(rawText);
+}
+
+// ==================== GEMINI REALISTIC TTS + BROWSER FALLBACK ====================
+let currentAudio = null;
+
+function pcmBase64ToWavUrl(base64Pcm, sampleRate = 24000) {
+  const binary = atob(base64Pcm);
+  const pcmLen = binary.length;
+  const buffer = new ArrayBuffer(44 + pcmLen);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + pcmLen, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, pcmLen, true);
+
+  const bytes = new Uint8Array(buffer, 44);
+  for (let i = 0; i < pcmLen; i++) bytes[i] = binary.charCodeAt(i);
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
+
+function speakBrowser(text) {
+  if (!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = 'en-US';
+  utter.rate = state.speed;
+  const voices = window.speechSynthesis.getVoices();
+  const enVoice = voices.find(v => v.lang === 'en-US' && v.name.includes('Google')) ||
+                  voices.find(v => v.lang.startsWith('en-US')) ||
+                  voices.find(v => v.lang.startsWith('en'));
+  if (enVoice) utter.voice = enVoice;
+  window.speechSynthesis.speak(utter);
+}
+
+async function speakText(text) {
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = null;
+  }
+  if (state.settings.apiKey.trim() && state.settings.tts === 'gemini') {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': state.settings.apiKey.trim()
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `Read aloud warmly and clearly: ${text}` }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: state.settings.voice || 'Aoede' } }
+            }
+          }
+        })
+      });
+      if (!res.ok) throw new Error('TTS HTTP ' + res.status);
+      const data = await res.json();
+      const inline = data.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      if (!inline?.data) throw new Error('No audio');
+      const wavUrl = pcmBase64ToWavUrl(inline.data, 24000);
+      currentAudio = new Audio(wavUrl);
+      currentAudio.playbackRate = state.speed;
+      await currentAudio.play();
+      return;
+    } catch (err) {
+      speakBrowser(text);
+      return;
+    }
+  }
+  speakBrowser(text);
+}
+
+// ==================== OFFLINE DEMO CORRECTION ====================
+function analyzeSentenceOffline(text) {
+  const lower = text.toLowerCase();
+  if (lower.includes('tv game')) {
+    return {
+      category: '中式英文',
+      corrected: text.replace(/tv games?/gi, 'video games'),
+      explanation: '英文裡「電玩」通常說 video games，較少說 tv game。'
+    };
+  }
+  if (lower.includes('last week') && lower.includes('usually')) {
+    return {
+      category: '單字',
+      corrected: text.replace(/last week/gi, 'on weekends'),
+      explanation: '「週末」是 on weekends，last week 是「上週」喔！'
+    };
+  }
+  if (lower.includes('during') && (lower.includes('day') || lower.includes('week') || lower.includes('year'))) {
+    return {
+      category: '介係詞',
+      corrected: text.replace(/during/gi, 'for'),
+      explanation: '表示停留「幾天／幾年」的持續時間，要用 for（例如 for five days）。'
+    };
+  }
+  if (/\bi am stay\b/i.test(text) || /\bi stay for\b/i.test(text)) {
+    return {
+      category: '時態',
+      corrected: text.replace(/\bi am stay\b/gi, "I'm staying").replace(/\bi stay for\b/gi, "I will stay for"),
+      explanation: '描述這趟旅程預計停留，用 I will stay... 或 I\'m staying... 更自然！'
+    };
+  }
+  if (lower.includes('i want ') && !lower.includes('please')) {
+    return {
+      category: '禮貌用法',
+      corrected: text.replace(/i want /i, "I'd like ") + ', please.',
+      explanation: '出國點餐或服務時，用 I\'d like ... please 比 I want 更禮貌道地！'
+    };
+  }
+  if (text.trim().length < 8) {
+    return {
+      category: '句型擴充',
+      corrected: `${text.trim().replace(/[.!?]*$/, '')}, please!`,
+      explanation: '很棒的開始！試著講成完整句子（主詞＋動詞），出國對話會更有自信。'
+    };
+  }
+  return null;
+}
+
+// ==================== SPEECH RECOGNITION (CHAT + QUIZ) ====================
+let recognition = null;
+
+function toggleVoiceInput() {
+  const statusEl = document.getElementById('voice-status');
+  const micBtn = document.getElementById('btn-mic');
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  if (!SpeechRec) {
+    statusEl.textContent = '此瀏覽器暫不支援語音輸入，建議用 Chrome / Safari 或直接打字！';
+    return;
+  }
+
+  if (state.isRecording && recognition) {
+    recognition.stop();
+    return;
+  }
+
+  try {
+    recognition = new SpeechRec();
+    recognition.lang = 'en-US';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+
+    recognition.onstart = () => {
+      state.isRecording = true;
+      micBtn.classList.add('recording');
+      statusEl.textContent = '🔴 聆聽中... 請說英文（說完自動填入）';
+    };
+
+    recognition.onresult = (event) => {
+      let transcript = '';
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+      }
+      document.getElementById('chat-input').value = transcript;
+    };
+
+    recognition.onerror = (event) => {
+      statusEl.textContent = event.error === 'not-allowed'
+        ? '請在瀏覽器允許麥克風權限後再試一次！'
+        : '沒聽清楚，再按一次麥克風試試！';
+    };
+
+    recognition.onend = () => {
+      state.isRecording = false;
+      micBtn.classList.remove('recording');
+      if (statusEl.textContent.startsWith('🔴')) {
+        statusEl.textContent = '辨識完成！確認沒問題後按「送出」';
+      }
+    };
+
+    recognition.start();
+  } catch (err) {
+    statusEl.textContent = '目前無法啟動麥克風，請先用打字輸入。';
+  }
+}
+
+// Speaking Review Quiz for Notebook
+let quizRecognition = null;
+
+function normalizeWords(str) {
+  return str
+    .toLowerCase()
+    .replace(/[^a-z0-9'\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function evaluateSpeaking(spoken, target) {
+  const spokenWords = normalizeWords(spoken);
+  const targetWords = normalizeWords(target);
+  if (targetWords.length === 0) return { score: 100, missing: [] };
+
+  const spokenSet = new Set(spokenWords);
+  const missing = [];
+  let matched = 0;
+  targetWords.forEach(w => {
+    if (spokenSet.has(w)) {
+      matched++;
+    } else if (!missing.includes(w)) {
+      missing.push(w);
+    }
+  });
+  const score = Math.round((matched / targetWords.length) * 100);
+  return { score, missing };
+}
+
+function startSpeakingQuiz(itemId) {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    alert('此瀏覽器不支援語音辨識，建議使用手機 Safari 或 Chrome 開啟！');
+    return;
+  }
+
+  if (state.activeQuizId === itemId && quizRecognition) {
+    quizRecognition.stop();
+    return;
+  }
+  if (quizRecognition) {
+    try { quizRecognition.stop(); } catch (e) {}
+  }
+
+  const item = state.notebook.find(n => n.id === itemId);
+  if (!item) return;
+
+  quizRecognition = new SpeechRec();
+  quizRecognition.lang = 'en-US';
+  quizRecognition.interimResults = false;
+  quizRecognition.continuous = false;
+
+  quizRecognition.onstart = () => {
+    state.activeQuizId = itemId;
+    renderNotebook();
+  };
+
+  quizRecognition.onresult = (event) => {
+    const spoken = event.results[0][0].transcript;
+    const { score, missing } = evaluateSpeaking(spoken, item.corrected);
+    state.quizResults[itemId] = { spoken, score, missing };
+    if (score >= 80) {
+      recordPracticeSentence();
+    }
+    renderNotebook();
+  };
+
+  quizRecognition.onerror = () => {
+    state.quizResults[itemId] = { error: '沒聽清楚或未允許麥克風權限，請再試一次！' };
+    renderNotebook();
+  };
+
+  quizRecognition.onend = () => {
+    state.activeQuizId = null;
+    renderNotebook();
+  };
+
+  quizRecognition.start();
+}
+
+// ==================== CHAT LOGIC ====================
+function getCurrentScenario() {
+  return SCENARIOS.find(s => s.id === state.scenarioId) || SCENARIOS[0];
+}
+
+function startScenario(scenarioId) {
+  state.scenarioId = scenarioId;
+  state.stepIndex = 0;
+  state.showHints = false;
+  const sc = getCurrentScenario();
+  const first = sc.steps[0];
+  state.currentHints = first.hints;
+  state.messages = [
+    {
+      id: Date.now(),
+      sender: 'ai',
+      role: sc.role,
+      en: first.aiEn,
+      zh: first.aiZh
+    }
+  ];
+  renderScenarios();
+  renderChat();
+  renderHints();
+  document.getElementById('hint-panel').classList.add('hidden');
+}
+
+function resetScenario() {
+  startScenario(state.scenarioId);
+}
+
+async function sendMessage() {
+  if (state.isLoading) return;
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  toggleHints(false);
+
+  recordPracticeSentence();
+
+  const userMsg = {
+    id: Date.now(),
+    sender: 'user',
+    text,
+    correction: null,
+    checked: false,
+    saved: false
+  };
+  state.messages.push(userMsg);
+  state.isLoading = true;
+  renderChat();
+
+  const sc = getCurrentScenario();
+
+  if (state.settings.apiKey.trim()) {
+    try {
+      const result = await callGeminiChat(text);
+      userMsg.checked = true;
+      if (result.hasError && result.corrected) {
+        userMsg.correction = {
+          category: result.category || '文法建議',
+          corrected: result.corrected,
+          explanation: result.explanation || '這樣說會更自然道地喔！'
+        };
+      }
+      if (Array.isArray(result.hints) && result.hints.length > 0) {
+        state.currentHints = result.hints;
+      }
+      state.messages.push({
+        id: Date.now() + 1,
+        sender: 'ai',
+        role: sc.role,
+        en: result.replyEn,
+        zh: result.replyZh
+      });
+      state.isLoading = false;
+      renderChat();
+      renderHints();
+      speakText(result.replyEn);
+      return;
+    } catch (err) {
+      document.getElementById('voice-status').textContent =
+        '⚠️ Gemini 連線失敗（請檢查設定頁的 API Key），已暫時改用離線回覆';
+    }
+  }
+
+  setTimeout(() => {
+    userMsg.checked = true;
+    userMsg.correction = analyzeSentenceOffline(text);
+    state.stepIndex += 1;
+    let nextEn, nextZh;
+    if (state.stepIndex < sc.steps.length) {
+      nextEn = sc.steps[state.stepIndex].aiEn;
+      nextZh = sc.steps[state.stepIndex].aiZh;
+      state.currentHints = sc.steps[state.stepIndex].hints;
+    } else {
+      nextEn = "Great job! Paste your Gemini API Key in Settings to unlock unlimited free-flowing conversations.";
+      nextZh = "表現超棒！到右上角「設定」貼上 Gemini API Key，就能跟外師無限一直聊下去喔！";
+      state.currentHints = [
+        { en: "Thank you! Let's practice again.", zh: "謝謝你！我們再練習一次吧。" }
+      ];
+    }
+    state.messages.push({
+      id: Date.now() + 1,
+      sender: 'ai',
+      role: sc.role,
+      en: nextEn,
+      zh: nextZh
+    });
+    state.isLoading = false;
+    renderChat();
+    renderHints();
+    speakText(nextEn);
+  }, 380);
+}
+
+function saveCorrectionToNotebook(msgId) {
+  const msg = state.messages.find(m => m.id === msgId);
+  if (!msg || !msg.correction || msg.saved) return;
+  msg.saved = true;
+  state.notebook.unshift({
+    id: 'nb-' + Date.now(),
+    category: msg.correction.category,
+    original: msg.text,
+    corrected: msg.correction.corrected,
+    explanation: msg.correction.explanation,
+    learned: false
+  });
+  saveNotebook();
+  renderChat();
+  renderNotebook();
+}
+
+// ==================== RENDER FUNCTIONS ====================
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function escapeForJs(str) {
+  return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+function renderScenarios() {
+  const container = document.getElementById('scenario-list');
+  container.innerHTML = SCENARIOS.map(sc => `
+    <button class="chip ${sc.id === state.scenarioId ? 'active' : ''}" onclick="startScenario('${sc.id}')">
+      ${sc.label}
+    </button>
+  `).join('');
+}
+
+function renderChat() {
+  const container = document.getElementById('chat-messages');
+  let html = state.messages.map(msg => {
+    if (msg.sender === 'ai') {
+      const safeEn = escapeForJs(msg.en);
+      return `
+        <div class="msg-ai-wrap">
+          <div class="avatar-ai">AI</div>
+          <div class="msg-ai-col">
+            <div class="msg-role">${escapeHtml(msg.role)}</div>
+            <div class="bubble-ai">
+              <div class="bubble-ai-top">
+                <p class="en-text">${escapeHtml(msg.en)}</p>
+                <button class="speak-btn" onclick="speakText('${safeEn}')" title="朗讀這句" aria-label="朗讀這句">🔊</button>
+              </div>
+              ${state.showZh ? `<p class="zh-text">${escapeHtml(msg.zh)}</p>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      const corr = msg.correction;
+      const safeCorr = corr ? escapeForJs(corr.corrected) : '';
+      return `
+        <div class="msg-user-wrap">
+          <div class="bubble-user">${escapeHtml(msg.text)}</div>
+          ${msg.checked ? (corr ? `
+            <div class="correction-card">
+              <div class="correction-head">
+                <span class="correction-title">✨ 更道地的說法（${escapeHtml(corr.category)}）</span>
+                <button class="save-btn ${msg.saved ? 'saved' : ''}" onclick="saveCorrectionToNotebook(${msg.id})" ${msg.saved ? 'disabled' : ''}>
+                  ${msg.saved ? '✓ 已收進錯題本' : '+ 加入錯題本'}
+                </button>
+              </div>
+              <div class="correction-box">
+                <span class="correction-en">${escapeHtml(corr.corrected)}</span>
+                <button class="speak-btn" onclick="speakText('${safeCorr}')" title="聽正確說法">🔊</button>
+              </div>
+              <p class="correction-exp">${escapeHtml(corr.explanation)}</p>
+            </div>
+          ` : `<div class="praise-tag">✓ 表達得很清楚！繼續保持</div>`) : ''}
+        </div>
+      `;
+    }
+  }).join('');
+
+  if (state.isLoading) {
+    html += `
+      <div class="loading-row">
+        <span class="pulse-dot"></span>
+        外師正在思考回覆與糾錯...
+      </div>
+    `;
+  }
+
+  container.innerHTML = html;
+  container.scrollTop = container.scrollHeight;
+}
+
+function renderHints() {
+  const container = document.getElementById('hint-items');
+  container.innerHTML = state.currentHints.map(h => {
+    const safeEn = escapeForJs(h.en);
+    return `
+      <div class="hint-item">
+        <button class="hint-fill" onclick="fillHint('${safeEn}')">
+          <div class="hint-en">${escapeHtml(h.en)}</div>
+          <div class="hint-zh">${escapeHtml(h.zh)}</div>
+        </button>
+        <button class="speak-btn" onclick="speakText('${safeEn}')" title="先聽示範">🔊</button>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderNotebook() {
+  const categories = ['全部', '時態', '介係詞', '中式英文', '單字', '禮貌用法', '句型擴充'];
+  document.getElementById('notebook-filters').innerHTML = categories.map(cat => `
+    <button class="chip ${state.notebookFilter === cat ? 'active' : ''}" onclick="setNotebookFilter('${cat}')">
+      ${cat}
+    </button>
+  `).join('');
+
+  const listEl = document.getElementById('notebook-list');
+  const items = state.notebookFilter === '全部'
+    ? state.notebook
+    : state.notebook.filter(i => i.category === state.notebookFilter);
+
+  if (items.length === 0) {
+    listEl.innerHTML = `<div class="empty-state">這個分類目前還沒有錯題，繼續去對話練習吧！</div>`;
+    return;
+  }
+
+  listEl.innerHTML = items.map(item => {
+    const safeCorr = escapeForJs(item.corrected);
+    const isRecordingThis = state.activeQuizId === item.id;
+    const quiz = state.quizResults[item.id];
+    let quizHtml = '';
+    if (quiz) {
+      if (quiz.error) {
+        quizHtml = `<div class="quiz-result retry">⚠️ ${escapeHtml(quiz.error)}</div>`;
+      } else {
+        const passed = quiz.score >= 80;
+        quizHtml = `
+          <div class="quiz-result ${passed ? 'pass' : 'retry'}">
+            <div><strong>${passed ? '🎉 唸得很棒！' : '💪 再挑戰一次！'} 準確度 ${quiz.score}%</strong></div>
+            <div>你剛剛唸的是：「${escapeHtml(quiz.spoken)}」</div>
+            ${!passed && quiz.missing.length > 0 ? `<div>可以再加強這幾個字：<strong>${escapeHtml(quiz.missing.slice(0, 4).join(', '))}</strong></div>` : ''}
+          </div>
+        `;
+      }
+    }
+
+    return `
+      <div class="nb-card">
+        <div class="nb-head">
+          <span class="cat-tag">${escapeHtml(item.category)}</span>
+          <div class="nb-actions">
+            <button class="learned-btn ${item.learned ? 'done' : ''}" onclick="toggleLearned('${item.id}')">
+              ${item.learned ? '✓ 已學會' : '標記已學會'}
+            </button>
+            <button class="del-btn" onclick="deleteNotebookItem('${item.id}')">刪除</button>
+          </div>
+        </div>
+
+        <div class="nb-original">原句：<span>${escapeHtml(item.original)}</span></div>
+
+        <div class="nb-answer-box">
+          <div class="nb-answer-text ${state.maskAnswers ? 'masked' : ''}" onclick="this.classList.toggle('revealed')">
+            ${escapeHtml(item.corrected)}
+          </div>
+          <button class="speak-btn" onclick="speakText('${safeCorr}')" title="聽正確發音">🔊</button>
+        </div>
+
+        <p class="nb-exp">💡 ${escapeHtml(item.explanation)}</p>
+
+        <div class="quiz-row">
+          <button class="quiz-mic-btn ${isRecordingThis ? 'recording' : ''}" onclick="startSpeakingQuiz('${item.id}')">
+            ${isRecordingThis ? '🔴 聆聽中... 請唸出正確句子' : '🎤 口說跟讀測驗'}
+          </button>
+        </div>
+        ${quizHtml}
+      </div>
+    `;
+  }).join('');
+}
+
+// ==================== SETTINGS & BACKUP ====================
+function renderSettingsForm() {
+  document.getElementById('setting-apikey').value = state.settings.apiKey;
+  document.getElementById('setting-level').value = state.settings.level;
+  document.getElementById('setting-model').value = state.settings.model;
+  document.getElementById('setting-tts').value = state.settings.tts;
+  document.getElementById('setting-voice').value = state.settings.voice;
+}
+
+function saveSettings() {
+  state.settings.apiKey = document.getElementById('setting-apikey').value.trim();
+  state.settings.level = document.getElementById('setting-level').value;
+  state.settings.model = document.getElementById('setting-model').value;
+  state.settings.tts = document.getElementById('setting-tts').value;
+  state.settings.voice = document.getElementById('setting-voice').value;
+  try {
+    localStorage.setItem('talktrip_settings_v3', JSON.stringify(state.settings));
+  } catch (e) {}
+  updateHeaderStatus();
+  checkLevelUpBanner();
+  const toast = document.getElementById('settings-toast');
+  toast.classList.remove('hidden');
+  setTimeout(() => toast.classList.add('hidden'), 2500);
+}
+
+function exportNotebook() {
+  const blob = new Blob([JSON.stringify(state.notebook, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'talktrip-notebook.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function importNotebook(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const parsed = JSON.parse(e.target.result);
+      if (Array.isArray(parsed)) {
+        state.notebook = parsed;
+        saveNotebook();
+        renderNotebook();
+        alert('匯入成功！共載入 ' + parsed.length + ' 筆錯題。');
+      }
+    } catch (err) {
+      alert('檔案格式不正確，請選擇 TalkTrip 匯出的 JSON 檔。');
+    }
+  };
+  reader.readAsText(file);
+}
+
+// ==================== UI CONTROLS ====================
+function switchTab(tab) {
+  state.activeTab = tab;
+  ['chat', 'notebook', 'settings'].forEach(t => {
+    document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+    document.getElementById(`tab-${t}`).classList.toggle('active', t === tab);
+  });
+  if (tab === 'notebook') renderNotebook();
+  if (tab === 'settings') renderSettingsForm();
+}
+
+function toggleSpeed() {
+  state.speed = state.speed === 0.8 ? 1.0 : 0.8;
+  document.getElementById('btn-speed').textContent = state.speed === 0.8 ? '🐢 語速：0.8x 慢速' : '⚡ 語速：1.0x 正常';
+}
+
+function toggleChinese() {
+  state.showZh = !state.showZh;
+  document.getElementById('btn-zh').textContent = state.showZh ? '中文字幕：開' : '中文字幕：關';
+  renderChat();
+}
+
+function toggleHints(force) {
+  state.showHints = typeof force === 'boolean' ? force : !state.showHints;
+  document.getElementById('hint-panel').classList.toggle('hidden', !state.showHints);
+}
+
+function fillHint(text) {
+  const input = document.getElementById('chat-input');
+  input.value = text;
+  input.focus();
+}
+
+function toggleMaskAnswers() {
+  state.maskAnswers = !state.maskAnswers;
+  document.getElementById('btn-mask').textContent = state.maskAnswers ? '🙈 遮住答案複習：開' : '🙈 遮住答案複習：關';
+  renderNotebook();
+}
+
+function setNotebookFilter(cat) {
+  state.notebookFilter = cat;
+  renderNotebook();
+}
+
+function toggleLearned(id) {
+  const item = state.notebook.find(i => i.id === id);
+  if (item) {
+    item.learned = !item.learned;
+    saveNotebook();
+    renderNotebook();
+  }
+}
+
+function deleteNotebookItem(id) {
+  state.notebook = state.notebook.filter(i => i.id !== id);
+  saveNotebook();
+  renderNotebook();
+}
+
+// ==================== INIT ====================
+saveNotebook();
+renderStreakBar();
+updateHeaderStatus();
+renderSettingsForm();
+checkLevelUpBanner();
+startScenario('customs');

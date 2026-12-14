@@ -1394,7 +1394,7 @@ function renderHints() {
           <div class="hint-en">${escapeHtml(h.en)}</div>
           <div class="hint-zh">${escapeHtml(h.zh)}</div>
         </button>
-        <button class="speak-btn" onclick="speakText('${safeEn}')" title="先聽示範">🔊</button>
+        <button class="speak-btn" onclick="speakText('${safeEn}', {}, this)" title="先聽示範">🔊</button>
       </div>
     `;
   }).join('');
@@ -1446,7 +1446,7 @@ function renderNotebook() {
             <button class="learned-btn ${item.learned ? 'done' : ''}" onclick="toggleLearned('${item.id}')">
               ${item.learned ? '✓ 已學會' : '標記已學會'}
             </button>
-            <button class="del-btn" onclick="deleteNotebookItem('${item.id}')">刪除</button>
+            <button class="del-btn" onclick="deleteNotebookItem('${item.id}')" title="刪除這筆錯題">🗑️ 刪除</button>
           </div>
         </div>
 
@@ -1456,7 +1456,7 @@ function renderNotebook() {
           <div class="nb-answer-text ${state.maskAnswers ? 'masked' : ''}" onclick="this.classList.toggle('revealed')">
             ${escapeHtml(item.corrected)}
           </div>
-          <button class="speak-btn" onclick="speakText('${safeCorr}')" title="聽正確發音">🔊</button>
+          <button class="speak-btn" onclick="speakText('${safeCorr}', {}, this)" title="聽正確發音">🔊</button>
         </div>
 
         <p class="nb-exp">💡 ${escapeHtml(item.explanation)}</p>
@@ -1581,7 +1581,11 @@ function toggleLearned(id) {
 }
 
 function deleteNotebookItem(id) {
+  const item = state.notebook.find(i => i.id === id);
+  if (!item) return;
+  if (!confirm(`確定要刪除這筆錯題嗎？\n\n「${item.corrected}」`)) return;
   state.notebook = state.notebook.filter(i => i.id !== id);
+  delete state.quizResults[id];
   saveNotebook();
   renderNotebook();
 }

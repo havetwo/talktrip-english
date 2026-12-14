@@ -471,18 +471,29 @@ function pcmBase64ToWavUrl(base64Pcm, sampleRate = 24000) {
   return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
 }
 
+function base64ToBlobUrl(base64Str, mimeType) {
+  const binary = atob(base64Str);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+}
+
 function speakBrowser(text) {
   if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const utter = new SpeechSynthesisUtterance(text);
-  utter.lang = 'en-US';
-  utter.rate = state.speed;
-  const voices = window.speechSynthesis.getVoices();
-  const enVoice = voices.find(v => v.lang === 'en-US' && v.name.includes('Google')) ||
-                  voices.find(v => v.lang.startsWith('en-US')) ||
-                  voices.find(v => v.lang.startsWith('en'));
-  if (enVoice) utter.voice = enVoice;
-  window.speechSynthesis.speak(utter);
+  try {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.resume();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-US';
+    utter.rate = state.speed;
+    const voices = window.speechSynthesis.getVoices();
+    const enVoice = voices.find(v => v.lang === 'en-US' && v.name.includes('Google')) ||
+                    voices.find(v => v.lang.startsWith('en-US')) ||
+                    voices.find(v => v.lang.startsWith('en'));
+    if (enVoice) utter.voice = enVoice;
+    window.speechSynthesis.speak(utter);
+  } catch (e) {}
 }
 
 function setTtsStatus(msg) {
@@ -498,11 +509,16 @@ function setTtsStatus(msg) {
 }
 
 async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
-  const ttsModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+  const attempts = [
+    { model: 'gemini-3.8-flash-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+    { model: 'gemini-3.8-flash-tts', voiceConfig: { voice: voiceName } },
+    { model: 'gemini-3.8-flash-lite-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+    { model: 'gemini-3.8-flash-lite-tts', voiceConfig: { voice: voiceName } }
+  ];
   let lastError = 'Unknown TTS error';
 
-  for (const ttsModel of ttsModels) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${ttsModel}:generateContent`;
+  for (const attempt of attempts) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:generateContent`;
     const res = await fetch(url, {
       method: 'POST',
       headers: {
@@ -510,11 +526,11 @@ async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
         'x-goog-api-key': apiKey
       },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: `Read aloud warmly and clearly: ${text}` }] }],
+        contents: [{ parts: [{ text }] }],
         generationConfig: {
           responseModalities: ['AUDIO'],
           speechConfig: {
-            voiceConfig: { prebuiltVoiceConfig: { voiceName } }
+            voiceConfig: attempt.voiceConfig
           }
         }
       })
@@ -526,7 +542,7 @@ async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
         const errJson = await res.json();
         if (errJson?.error?.message) detail = errJson.error.message;
       } catch (e) {}
-      lastError = `${ttsModel}: ${detail}`;
+      lastError = `${attempt.model}: ${detail}`;
       continue;
     }
 
@@ -534,24 +550,25 @@ async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
     const parts = data.candidates?.[0]?.content?.parts || [];
     const audioPart = parts.find(p => p.inlineData?.data);
     if (!audioPart) {
-      lastError = `${ttsModel}: 回傳中沒有音訊資料`;
+      lastError = `${attempt.model}: 回傳中沒有音訊資料`;
       continue;
     }
 
-    const mime = audioPart.inlineData.mimeType || 'audio/L16;rate=24000';
+    const mime = (audioPart.inlineData.mimeType || 'audio/wav').toLowerCase();
     const b64 = audioPart.inlineData.data;
-    if (mime.includes('wav') || mime.includes('mp3') || mime.includes('mpeg') || mime.includes('ogg')) {
-      return `data:${mime};base64,${b64}`;
+    if (mime.includes('l16') || mime.includes('pcm')) {
+      const rateMatch = mime.match(/rate=(\d+)/);
+      const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+      return pcmBase64ToWavUrl(b64, sampleRate);
     }
-    const rateMatch = mime.match(/rate=(\d+)/);
-    const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-    return pcmBase64ToWavUrl(b64, sampleRate);
+    return base64ToBlobUrl(b64, mime.split(';')[0] || 'audio/wav');
   }
 
   throw new Error(lastError);
 }
 
 async function speakText(text, overrides = {}) {
+  const previewPlayer = document.getElementById('tts-audio-preview');
   if (currentAudio) {
     currentAudio.pause();
     currentAudio = null;
@@ -562,20 +579,34 @@ async function speakText(text, overrides = {}) {
 
   if (apiKey && ttsMode === 'gemini') {
     if (overrides.showStatus) {
-      setTtsStatus(`🎙️ 正在呼叫 Gemini 真人聲線（${voiceName}）...`);
+      setTtsStatus(`🎙️ 正在向 Gemini 請求真人聲線（${voiceName}），請稍候 1～2 秒...`);
+      if (previewPlayer) previewPlayer.classList.add('hidden');
     }
     try {
       const audioUrl = await fetchGeminiTtsAudio(text, apiKey, voiceName);
-      currentAudio = new Audio(audioUrl);
-      currentAudio.playbackRate = state.speed;
-      await currentAudio.play();
-      if (overrides.showStatus) {
-        setTtsStatus(`✅ 正在播放 Gemini 真人聲線：${voiceName}`);
+      if (overrides.showStatus && previewPlayer) {
+        previewPlayer.src = audioUrl;
+        previewPlayer.playbackRate = state.speed;
+        previewPlayer.classList.remove('hidden');
+        currentAudio = previewPlayer;
+      } else {
+        currentAudio = new Audio(audioUrl);
+        currentAudio.playbackRate = state.speed;
+      }
+      try {
+        await currentAudio.play();
+        if (overrides.showStatus) {
+          setTtsStatus(`✅ 正在播放 Gemini 真人聲線：${voiceName}`);
+        }
+      } catch (playErr) {
+        if (overrides.showStatus) {
+          setTtsStatus(`✅ Gemini 聲線（${voiceName}）已產生！因瀏覽器自動播放限制，請按下方播放器 ▶ 試聽。`);
+        }
       }
       return;
     } catch (err) {
       if (overrides.showStatus) {
-        setTtsStatus(`⚠️ Gemini 真人語音失敗（${err.message}），已暫時切換為瀏覽器內建語音。`);
+        setTtsStatus(`⚠️ Gemini 真人語音失敗（${err.message}），已切換為瀏覽器內建語音。`);
       }
       speakBrowser(text);
       return;
@@ -583,9 +614,10 @@ async function speakText(text, overrides = {}) {
   }
 
   if (overrides.showStatus) {
+    if (previewPlayer) previewPlayer.classList.add('hidden');
     setTtsStatus(
       !apiKey
-        ? 'ℹ️ 尚未填入 Gemini API Key，目前播放的是「瀏覽器內建語音」（3 種聲線要填 Key 並選 Gemini 真人語音才會不同）。'
+        ? 'ℹ️ 尚未填入 Gemini API Key，目前播放的是「瀏覽器內建語音」。'
         : 'ℹ️ 目前選擇的是「瀏覽器內建語音」，切換為「Gemini 真人語音」就能聽到不同聲線！'
     );
   }
@@ -594,6 +626,7 @@ async function speakText(text, overrides = {}) {
 
 function onVoiceSelectChange() {
   state.settings.voice = document.getElementById('setting-voice').value;
+  testVoicePreview();
 }
 
 function testVoicePreview() {

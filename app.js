@@ -387,8 +387,8 @@ async function postGeminiEndpoint(model, apiKey, payload) {
   ];
   if (apiKey.startsWith('AQ.')) {
     endpoints.push({
-      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      headers: { 'Content-Type': 'application/json' }
+      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }
     });
   }
 
@@ -627,10 +627,9 @@ function buildTtsEndpoint(model, apiKey, streaming) {
   const method = streaming ? 'streamGenerateContent?alt=sse' : 'generateContent';
   const useVertex = apiKey.startsWith('AQ.') && preferredEndpointIndex === 1;
   if (useVertex) {
-    const sep = streaming ? '&' : '?';
     return {
-      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:${method}${sep}key=${encodeURIComponent(apiKey)}`,
-      headers: { 'Content-Type': 'application/json' }
+      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:${method}`,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }
     };
   }
   return {
@@ -1309,18 +1308,15 @@ function escapeHtml(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function escapeForJs(str) {
-  return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function renderScenarios() {
   const container = document.getElementById('scenario-list');
   container.innerHTML = SCENARIOS.map(sc => `
-    <button class="chip ${sc.id === state.scenarioId ? 'active' : ''}" onclick="startScenario('${sc.id}')">
-      ${sc.label}
+    <button type="button" class="chip ${sc.id === state.scenarioId ? 'active' : ''}" data-action="scenario" data-id="${escapeHtml(sc.id)}">
+      ${escapeHtml(sc.label)}
     </button>
   `).join('');
 }
@@ -1329,7 +1325,6 @@ function renderChat() {
   const container = document.getElementById('chat-messages');
   let html = state.messages.map(msg => {
     if (msg.sender === 'ai') {
-      const safeEn = escapeForJs(msg.en);
       return `
         <div class="msg-ai-wrap">
           <div class="avatar-ai">AI</div>
@@ -1338,7 +1333,7 @@ function renderChat() {
             <div class="bubble-ai">
               <div class="bubble-ai-top">
                 <p class="en-text">${escapeHtml(msg.en)}</p>
-                <button class="speak-btn" onclick="speakText('${safeEn}', {}, this)" title="朗讀這句" aria-label="朗讀這句">🔊</button>
+                <button type="button" class="speak-btn" data-action="speak" data-text="${escapeHtml(msg.en)}" title="朗讀這句" aria-label="朗讀這句">🔊</button>
               </div>
               ${state.showZh ? `<p class="zh-text">${escapeHtml(msg.zh)}</p>` : ''}
             </div>
@@ -1347,7 +1342,6 @@ function renderChat() {
       `;
     } else {
       const corr = msg.correction;
-      const safeCorr = corr ? escapeForJs(corr.corrected) : '';
       return `
         <div class="msg-user-wrap">
           <div class="bubble-user">${escapeHtml(msg.text)}</div>
@@ -1355,13 +1349,13 @@ function renderChat() {
             <div class="correction-card">
               <div class="correction-head">
                 <span class="correction-title">✨ 更道地的說法（${escapeHtml(corr.category)}）</span>
-                <button class="save-btn ${msg.saved ? 'saved' : ''}" onclick="saveCorrectionToNotebook(${msg.id})" ${msg.saved ? 'disabled' : ''}>
+                <button type="button" class="save-btn ${msg.saved ? 'saved' : ''}" data-action="save-correction" data-id="${escapeHtml(msg.id)}" ${msg.saved ? 'disabled' : ''}>
                   ${msg.saved ? '✓ 已收進錯題本' : '+ 加入錯題本'}
                 </button>
               </div>
               <div class="correction-box">
                 <span class="correction-en">${escapeHtml(corr.corrected)}</span>
-                <button class="speak-btn" onclick="speakText('${safeCorr}', {}, this)" title="聽正確說法">🔊</button>
+                <button type="button" class="speak-btn" data-action="speak" data-text="${escapeHtml(corr.corrected)}" title="聽正確說法">🔊</button>
               </div>
               <p class="correction-exp">${escapeHtml(corr.explanation)}</p>
             </div>
@@ -1386,25 +1380,24 @@ function renderChat() {
 
 function renderHints() {
   const container = document.getElementById('hint-items');
-  container.innerHTML = state.currentHints.map(h => {
-    const safeEn = escapeForJs(h.en);
-    return `
-      <div class="hint-item">
-        <button class="hint-fill" onclick="fillHint('${safeEn}')">
-          <div class="hint-en">${escapeHtml(h.en)}</div>
-          <div class="hint-zh">${escapeHtml(h.zh)}</div>
-        </button>
-        <button class="speak-btn" onclick="speakText('${safeEn}', {}, this)" title="先聽示範">🔊</button>
-      </div>
-    `;
-  }).join('');
+  container.innerHTML = state.currentHints.map(h => `
+    <div class="hint-item">
+      <button type="button" class="hint-fill" data-action="fill-hint" data-text="${escapeHtml(h.en)}">
+        <div class="hint-en">${escapeHtml(h.en)}</div>
+        <div class="hint-zh">${escapeHtml(h.zh)}</div>
+      </button>
+      <button type="button" class="speak-btn" data-action="speak" data-text="${escapeHtml(h.en)}" title="先聽示範">🔊</button>
+    </div>
+  `).join('');
 }
+
+const VALID_CATEGORIES = ['時態', '介係詞', '中式英文', '單字', '禮貌用法', '句型擴充', '文法建議'];
 
 function renderNotebook() {
   const categories = ['全部', '時態', '介係詞', '中式英文', '單字', '禮貌用法', '句型擴充'];
   document.getElementById('notebook-filters').innerHTML = categories.map(cat => `
-    <button class="chip ${state.notebookFilter === cat ? 'active' : ''}" onclick="setNotebookFilter('${cat}')">
-      ${cat}
+    <button type="button" class="chip ${state.notebookFilter === cat ? 'active' : ''}" data-action="filter-nb" data-cat="${escapeHtml(cat)}">
+      ${escapeHtml(cat)}
     </button>
   `).join('');
 
@@ -1419,7 +1412,6 @@ function renderNotebook() {
   }
 
   listEl.innerHTML = items.map(item => {
-    const safeCorr = escapeForJs(item.corrected);
     const isRecordingThis = state.activeQuizId === item.id;
     const quiz = state.quizResults[item.id];
     let quizHtml = '';
@@ -1443,26 +1435,26 @@ function renderNotebook() {
         <div class="nb-head">
           <span class="cat-tag">${escapeHtml(item.category)}</span>
           <div class="nb-actions">
-            <button class="learned-btn ${item.learned ? 'done' : ''}" onclick="toggleLearned('${item.id}')">
+            <button type="button" class="learned-btn ${item.learned ? 'done' : ''}" data-action="toggle-learned" data-id="${escapeHtml(item.id)}">
               ${item.learned ? '✓ 已學會' : '標記已學會'}
             </button>
-            <button class="del-btn" onclick="deleteNotebookItem('${item.id}')" title="刪除這筆錯題">🗑️ 刪除</button>
+            <button type="button" class="del-btn" data-action="delete-nb" data-id="${escapeHtml(item.id)}" title="刪除這筆錯題">🗑️ 刪除</button>
           </div>
         </div>
 
         <div class="nb-original">原句：<span>${escapeHtml(item.original)}</span></div>
 
         <div class="nb-answer-box">
-          <div class="nb-answer-text ${state.maskAnswers ? 'masked' : ''}" onclick="this.classList.toggle('revealed')">
+          <div class="nb-answer-text ${state.maskAnswers ? 'masked' : ''}" data-action="reveal-answer">
             ${escapeHtml(item.corrected)}
           </div>
-          <button class="speak-btn" onclick="speakText('${safeCorr}', {}, this)" title="聽正確發音">🔊</button>
+          <button type="button" class="speak-btn" data-action="speak" data-text="${escapeHtml(item.corrected)}" title="聽正確發音">🔊</button>
         </div>
 
         <p class="nb-exp">💡 ${escapeHtml(item.explanation)}</p>
 
         <div class="quiz-row">
-          <button class="quiz-mic-btn ${isRecordingThis ? 'recording' : ''}" onclick="startSpeakingQuiz('${item.id}')">
+          <button type="button" class="quiz-mic-btn ${isRecordingThis ? 'recording' : ''}" data-action="quiz-nb" data-id="${escapeHtml(item.id)}">
             ${isRecordingThis ? '🔴 聆聽中... 請唸出正確句子' : '🎤 口說跟讀測驗'}
           </button>
         </div>
@@ -1487,14 +1479,43 @@ function saveSettings() {
   state.settings.model = document.getElementById('setting-model').value;
   state.settings.tts = document.getElementById('setting-tts').value;
   state.settings.voice = document.getElementById('setting-voice').value;
+  preferredEndpointIndex = null;
+  preferredTtsAttempt = null;
   try {
     localStorage.setItem('talktrip_settings_v3', JSON.stringify(state.settings));
   } catch (e) {}
   updateHeaderStatus();
   checkLevelUpBanner();
   const toast = document.getElementById('settings-toast');
+  toast.textContent = '✓ 已儲存！';
   toast.classList.remove('hidden');
   setTimeout(() => toast.classList.add('hidden'), 2500);
+}
+
+function clearApiKey() {
+  if (!confirm('確定要清除儲存在本機瀏覽器的 Gemini API Key 嗎？')) return;
+  state.settings.apiKey = '';
+  document.getElementById('setting-apikey').value = '';
+  preferredEndpointIndex = null;
+  preferredTtsAttempt = null;
+  ttsCache.clear();
+  try {
+    localStorage.setItem('talktrip_settings_v3', JSON.stringify(state.settings));
+  } catch (e) {}
+  updateHeaderStatus();
+  setTtsStatus('🗑️ 已清除本機儲存的 API Key。');
+}
+
+function toggleKeyVisibility() {
+  const input = document.getElementById('setting-apikey');
+  const btn = document.getElementById('btn-toggle-key');
+  if (input.type === 'password') {
+    input.type = 'text';
+    btn.textContent = '🙈 隱藏';
+  } else {
+    input.type = 'password';
+    btn.textContent = '👁️ 顯示';
+  }
 }
 
 function exportNotebook() {
@@ -1509,17 +1530,33 @@ function exportNotebook() {
 
 function importNotebook(event) {
   const file = event.target.files?.[0];
+  event.target.value = '';
   if (!file) return;
+  if (file.size > 1024 * 1024) {
+    alert('檔案太大（上限 1MB），請確認是否為 TalkTrip 錯題本檔案。');
+    return;
+  }
   const reader = new FileReader();
   reader.onload = (e) => {
     try {
       const parsed = JSON.parse(e.target.result);
-      if (Array.isArray(parsed)) {
-        state.notebook = parsed;
-        saveNotebook();
-        renderNotebook();
-        alert('匯入成功！共載入 ' + parsed.length + ' 筆錯題。');
-      }
+      if (!Array.isArray(parsed)) throw new Error('Invalid format');
+      const sanitized = parsed
+        .slice(0, 500)
+        .filter(item => item && typeof item.original === 'string' && typeof item.corrected === 'string')
+        .map((item, idx) => ({
+          id: `nb-imp-${Date.now()}-${idx}`,
+          category: VALID_CATEGORIES.includes(item.category) ? item.category : '文法建議',
+          original: item.original.slice(0, 400),
+          corrected: item.corrected.slice(0, 400),
+          explanation: typeof item.explanation === 'string' ? item.explanation.slice(0, 500) : '',
+          learned: Boolean(item.learned)
+        }));
+      if (sanitized.length === 0) throw new Error('No valid entries');
+      state.notebook = sanitized;
+      saveNotebook();
+      renderNotebook();
+      alert('匯入成功！共載入 ' + sanitized.length + ' 筆錯題。');
     } catch (err) {
       alert('檔案格式不正確，請選擇 TalkTrip 匯出的 JSON 檔。');
     }
@@ -1590,10 +1627,68 @@ function deleteNotebookItem(id) {
   renderNotebook();
 }
 
+// ==================== CSP-SAFE EVENT BINDING ====================
+function bindEvents() {
+  document.getElementById('header-level-btn').addEventListener('click', () => switchTab('settings'));
+  document.querySelectorAll('.nav-tab').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  document.getElementById('btn-speed').addEventListener('click', toggleSpeed);
+  document.getElementById('btn-zh').addEventListener('click', toggleChinese);
+  document.getElementById('btn-reset').addEventListener('click', resetScenario);
+  document.getElementById('btn-upgrade-level').addEventListener('click', upgradeLevel);
+  document.getElementById('btn-dismiss-level').addEventListener('click', dismissLevelUp);
+  document.getElementById('btn-close-hints').addEventListener('click', () => toggleHints(false));
+  document.getElementById('btn-toggle-hints').addEventListener('click', () => toggleHints());
+  document.getElementById('btn-mic').addEventListener('click', toggleVoiceInput);
+  document.getElementById('btn-send').addEventListener('click', sendMessage);
+  document.getElementById('chat-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') sendMessage();
+  });
+
+  document.getElementById('btn-mask').addEventListener('click', toggleMaskAnswers);
+  document.getElementById('btn-toggle-key').addEventListener('click', toggleKeyVisibility);
+  document.getElementById('setting-voice').addEventListener('change', onVoiceSelectChange);
+  document.getElementById('btn-save-settings').addEventListener('click', saveSettings);
+  document.getElementById('btn-test-voice').addEventListener('click', testVoicePreview);
+  document.getElementById('btn-clear-key').addEventListener('click', clearApiKey);
+  document.getElementById('btn-export-nb').addEventListener('click', exportNotebook);
+  document.getElementById('input-import-nb').addEventListener('change', importNotebook);
+
+  // Event delegation for all dynamically rendered controls
+  document.addEventListener('click', (e) => {
+    const target = e.target.closest('[data-action]');
+    if (!target) return;
+    const action = target.dataset.action;
+    if (action === 'scenario') {
+      startScenario(target.dataset.id);
+    } else if (action === 'speak') {
+      speakText(target.dataset.text || '', {}, target);
+    } else if (action === 'save-correction') {
+      saveCorrectionToNotebook(Number(target.dataset.id));
+    } else if (action === 'fill-hint') {
+      fillHint(target.dataset.text || '');
+    } else if (action === 'filter-nb') {
+      setNotebookFilter(target.dataset.cat || '全部');
+    } else if (action === 'toggle-learned') {
+      toggleLearned(target.dataset.id);
+    } else if (action === 'delete-nb') {
+      deleteNotebookItem(target.dataset.id);
+    } else if (action === 'quiz-nb') {
+      startSpeakingQuiz(target.dataset.id);
+    } else if (action === 'reveal-answer') {
+      target.classList.toggle('revealed');
+    }
+  });
+}
+
 // ==================== INIT ====================
+bindEvents();
 saveNotebook();
 renderStreakBar();
 updateHeaderStatus();
 renderSettingsForm();
 checkLevelUpBanner();
 startScenario('customs');
+

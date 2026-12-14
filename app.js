@@ -378,6 +378,40 @@ function updateHeaderStatus() {
 }
 
 // ==================== GEMINI API (CHAT + CORRECTION) ====================
+async function postGeminiEndpoint(model, apiKey, payload) {
+  const endpoints = [
+    {
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }
+    }
+  ];
+  if (apiKey.startsWith('AQ.')) {
+    endpoints.push({
+      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
+
+  let lastDetail = 'Unknown error';
+  for (const ep of endpoints) {
+    const res = await fetch(ep.url, {
+      method: 'POST',
+      headers: ep.headers,
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      return await res.json();
+    }
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.error?.message) detail = errJson.error.message;
+    } catch (e) {}
+    lastDetail = detail;
+  }
+  throw new Error(lastDetail);
+}
+
 async function callGeminiChat(userText) {
   const sc = getCurrentScenario();
   const levelInfo = LEVEL_GUIDE[state.settings.level] || LEVEL_GUIDE['A1+'];
@@ -411,30 +445,17 @@ Return ONLY valid JSON matching this schema:
   ]
 }`;
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${state.settings.model}:generateContent`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': state.settings.apiKey.trim()
-    },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents: [{
-        role: 'user',
-        parts: [{ text: `Conversation so far:\n${historyText}\n\nLatest user message to reply to and gently check: "${userText}"` }]
-      }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0.7
-      }
-    })
+  const data = await postGeminiEndpoint(state.settings.model, state.settings.apiKey.trim(), {
+    systemInstruction: { parts: [{ text: systemInstruction }] },
+    contents: [{
+      role: 'user',
+      parts: [{ text: `Conversation so far:\n${historyText}\n\nLatest user message to reply to and gently check: "${userText}"` }]
+    }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.7
+    }
   });
-
-  if (!res.ok) {
-    throw new Error(`Gemini API HTTP ${res.status}`);
-  }
-  const data = await res.json();
   let rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
   rawText = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
   return JSON.parse(rawText);
@@ -518,14 +539,8 @@ async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
   let lastError = 'Unknown TTS error';
 
   for (const attempt of attempts) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:generateContent`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
+    try {
+      const data = await postGeminiEndpoint(attempt.model, apiKey, {
         contents: [{ parts: [{ text }] }],
         generationConfig: {
           responseModalities: ['AUDIO'],
@@ -533,35 +548,26 @@ async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
             voiceConfig: attempt.voiceConfig
           }
         }
-      })
-    });
+      });
 
-    if (!res.ok) {
-      let detail = `HTTP ${res.status}`;
-      try {
-        const errJson = await res.json();
-        if (errJson?.error?.message) detail = errJson.error.message;
-      } catch (e) {}
-      lastError = `${attempt.model}: ${detail}`;
-      continue;
-    }
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      const audioPart = parts.find(p => p.inlineData?.data);
+      if (!audioPart) {
+        lastError = `${attempt.model}: 回傳中沒有音訊資料`;
+        continue;
+      }
 
-    const data = await res.json();
-    const parts = data.candidates?.[0]?.content?.parts || [];
-    const audioPart = parts.find(p => p.inlineData?.data);
-    if (!audioPart) {
-      lastError = `${attempt.model}: 回傳中沒有音訊資料`;
-      continue;
+      const mime = (audioPart.inlineData.mimeType || 'audio/wav').toLowerCase();
+      const b64 = audioPart.inlineData.data;
+      if (mime.includes('l16') || mime.includes('pcm')) {
+        const rateMatch = mime.match(/rate=(\d+)/);
+        const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+        return pcmBase64ToWavUrl(b64, sampleRate);
+      }
+      return base64ToBlobUrl(b64, mime.split(';')[0] || 'audio/wav');
+    } catch (err) {
+      lastError = `${attempt.model}: ${err.message}`;
     }
-
-    const mime = (audioPart.inlineData.mimeType || 'audio/wav').toLowerCase();
-    const b64 = audioPart.inlineData.data;
-    if (mime.includes('l16') || mime.includes('pcm')) {
-      const rateMatch = mime.match(/rate=(\d+)/);
-      const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-      return pcmBase64ToWavUrl(b64, sampleRate);
-    }
-    return base64ToBlobUrl(b64, mime.split(';')[0] || 'audio/wav');
   }
 
   throw new Error(lastError);

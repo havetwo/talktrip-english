@@ -493,22 +493,34 @@ Return JSON only:
 {"replyEn":"","replyZh":"","hasError":false,"category":"時態|介係詞|中式英文|單字|禮貌用法|句型擴充","corrected":"","explanation":"","hints":[{"en":"","zh":""},{"en":"","zh":""}]}`;
 
   const apiKey = state.settings.apiKey.trim();
+  const highQuotaFallbacks = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemini-3.6-flash',
+    'gemini-3.8-flash',
+    'gemini-3-flash-preview'
+  ];
   const selectEl = document.getElementById('setting-model');
-  const availableModels = selectEl
+  const dropdownModels = selectEl
     ? Array.from(selectEl.options).map(o => o.value)
-    : ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-neon', 'gemini-4-hydrogen'];
+    : [];
 
-  const candidates = [
-    state.settings.model,
-    ...availableModels.filter(m => m !== state.settings.model)
-  ].slice(0, 4);
+  const seen = new Set();
+  const candidates = [];
+  for (const m of [state.settings.model, ...highQuotaFallbacks, ...dropdownModels]) {
+    if (m && !seen.has(m)) {
+      seen.add(m);
+      candidates.push(m);
+    }
+  }
+  const tryList = candidates.slice(0, 6);
 
   let data = null;
   let usedModel = state.settings.model;
   let lastErr = null;
 
-  for (let i = 0; i < candidates.length; i++) {
-    const modelId = candidates[i];
+  for (let i = 0; i < tryList.length; i++) {
+    const modelId = tryList[i];
     const thinkingConfig = getFastThinkingConfig(modelId);
     const generationConfig = {
       responseMimeType: 'application/json',
@@ -546,7 +558,7 @@ Return JSON only:
         }
       }
       lastErr = err;
-      if (isBadKey || i === candidates.length - 1) {
+      if (isBadKey || i === tryList.length - 1) {
         throw err;
       }
     }
@@ -932,13 +944,8 @@ async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
   }
 }
 
-function prefetchSpeech(text) {
-  const apiKey = state.settings.apiKey.trim();
-  if (!apiKey || state.settings.tts !== 'gemini' || !text) return;
-  const voiceName = state.settings.voice || 'Aoede';
-  const cacheKey = `${voiceName}::${state.speed}::${text}`;
-  if (ttsCache.has(cacheKey) || ttsInFlight.has(cacheKey)) return;
-  fetchGeminiTtsAudio(text, apiKey, voiceName).catch(() => {});
+function prefetchSpeech() {
+  // Disabled to preserve Gemini Free Tier RPM/RPD quota; audio is generated on demand and cached for instant replay.
 }
 
 function configureHtmlAudio(audioEl, url, applyRate) {

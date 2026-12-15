@@ -724,9 +724,14 @@ async function streamGeminiTtsAndPlay(text, apiKey, voiceName, myReqId, signal, 
   const model = (preferredTtsAttempt && preferredTtsAttempt.startsWith('flash'))
     ? 'gemini-3.8-flash-tts'
     : 'gemini-3.8-flash-lite-tts';
-  const voiceConfig = (preferredTtsAttempt && preferredTtsAttempt.endsWith('voice'))
-    ? { voice: voiceName }
-    : { prebuiltVoiceConfig: { voiceName } };
+  const voiceConfig = (preferredTtsAttempt && preferredTtsAttempt.endsWith('prebuilt'))
+    ? { prebuiltVoiceConfig: { voiceName } }
+    : { voice: voiceName };
+
+  const part = { text };
+  if (state.speed < 1.0) {
+    part.speechMetadata = { style: 'Speak slowly, warmly, and clearly for a beginner English learner.' };
+  }
 
   const ep = buildTtsEndpoint(model, apiKey, true);
   const res = await fetch(ep.url, {
@@ -734,7 +739,7 @@ async function streamGeminiTtsAndPlay(text, apiKey, voiceName, myReqId, signal, 
     headers: ep.headers,
     signal,
     body: JSON.stringify({
-      contents: [{ parts: [{ text }] }],
+      contents: [{ parts: [part] }],
       generationConfig: {
         responseModalities: ['AUDIO'],
         speechConfig: { voiceConfig }
@@ -771,13 +776,13 @@ async function streamGeminiTtsAndPlay(text, apiKey, voiceName, myReqId, signal, 
       ch[i] = dv.getInt16(i * 2, true) / 32768;
     }
 
+    // Keep playbackRate = 1.0 in Web Audio so female voices never pitch-shift down into male voices!
     const src = ctx.createBufferSource();
     src.buffer = audioBuf;
-    src.playbackRate.value = state.speed;
     src.connect(ctx.destination);
     const startAt = Math.max(ctx.currentTime + 0.03, nextStartTime);
     src.start(startAt);
-    nextStartTime = startAt + (audioBuf.duration / state.speed);
+    nextStartTime = startAt + audioBuf.duration;
     activeStreamSources.push(src);
     src.onended = () => {
       activeStreamSources = activeStreamSources.filter(x => x !== src);
@@ -823,14 +828,14 @@ async function streamGeminiTtsAndPlay(text, apiKey, voiceName, myReqId, signal, 
   if (myReqId !== speakRequestId) return null;
   if (!playedAny) throw new Error('Stream returned no audio');
 
-  const cacheKey = `${voiceName}::${text}`;
+  const cacheKey = `${voiceName}::${state.speed}::${text}`;
   const wavUrl = pcmBytesToWavUrl(collectedPcm, sampleRate);
   ttsCache.set(cacheKey, wavUrl);
   return wavUrl;
 }
 
 async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
-  const cacheKey = `${voiceName}::${text}`;
+  const cacheKey = `${voiceName}::${state.speed}::${text}`;
   if (ttsCache.has(cacheKey)) {
     return ttsCache.get(cacheKey);
   }
@@ -840,10 +845,10 @@ async function fetchGeminiTtsAudio(text, apiKey, voiceName) {
 
   const promise = (async () => {
     const allAttempts = [
-      { id: 'lite-prebuilt', model: 'gemini-3.8-flash-lite-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
       { id: 'lite-voice', model: 'gemini-3.8-flash-lite-tts', voiceConfig: { voice: voiceName } },
-      { id: 'flash-prebuilt', model: 'gemini-3.8-flash-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
-      { id: 'flash-voice', model: 'gemini-3.8-flash-tts', voiceConfig: { voice: voiceName } }
+      { id: 'lite-prebuilt', model: 'gemini-3.8-flash-lite-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+      { id: 'flash-voice', model: 'gemini-3.8-flash-tts', voiceConfig: { voice: voiceName } },
+      { id: 'flash-prebuilt', model: 'gemini-3.8-flash-tts', voiceConfig: { prebuiltVoiceConfig: { voiceName } } }
     ];
 
     const attempts = preferredTtsAttempt
@@ -908,9 +913,17 @@ function prefetchSpeech(text) {
   const apiKey = state.settings.apiKey.trim();
   if (!apiKey || state.settings.tts !== 'gemini' || !text) return;
   const voiceName = state.settings.voice || 'Aoede';
-  const cacheKey = `${voiceName}::${text}`;
+  const cacheKey = `${voiceName}::${state.speed}::${text}`;
   if (ttsCache.has(cacheKey) || ttsInFlight.has(cacheKey)) return;
   fetchGeminiTtsAudio(text, apiKey, voiceName).catch(() => {});
+}
+
+function configureHtmlAudio(audioEl, url, applyRate) {
+  audioEl.src = url;
+  audioEl.preservesPitch = true;
+  audioEl.webkitPreservesPitch = true;
+  audioEl.mozPreservesPitch = true;
+  audioEl.playbackRate = applyRate ? state.speed : 1.0;
 }
 
 async function speakText(text, overrides = {}, btnEl = null) {
@@ -918,7 +931,7 @@ async function speakText(text, overrides = {}, btnEl = null) {
   const apiKey = (overrides.apiKey !== undefined ? overrides.apiKey : state.settings.apiKey).trim();
   const ttsMode = overrides.tts || state.settings.tts;
   const voiceName = overrides.voice || state.settings.voice || 'Aoede';
-  const cacheKey = `${voiceName}::${text}`;
+  const cacheKey = `${voiceName}::${state.speed}::${text}`;
 
   // Ignore rapid duplicate clicks on the EXACT same button while it is already loading
   if (activeSpeakKey === cacheKey && activeTtsAbort) {
@@ -956,13 +969,12 @@ async function speakText(text, overrides = {}, btnEl = null) {
         activeTtsAbort = null;
         activeSpeakKey = null;
         if (overrides.showStatus && previewPlayer) {
-          previewPlayer.src = audioUrl;
-          previewPlayer.playbackRate = state.speed;
+          configureHtmlAudio(previewPlayer, audioUrl, true);
           previewPlayer.classList.remove('hidden');
           currentAudio = previewPlayer;
         } else {
-          currentAudio = new Audio(audioUrl);
-          currentAudio.playbackRate = state.speed;
+          currentAudio = new Audio();
+          configureHtmlAudio(currentAudio, audioUrl, true);
         }
         await currentAudio.play();
         if (overrides.showStatus) setTtsStatus(`✅ 正在播放 Gemini 真人聲線：${voiceName}`);
@@ -972,7 +984,7 @@ async function speakText(text, overrides = {}, btnEl = null) {
       }
     }
 
-    // Fast path 2: Real-time streaming TTS
+    // Fast path 2: Real-time streaming TTS (natural pitch preserved)
     try {
       const wavUrl = await streamGeminiTtsAndPlay(text, apiKey, voiceName, myReqId, abortCtrl.signal, () => {
         if (myReqId !== speakRequestId) return;
@@ -983,8 +995,7 @@ async function speakText(text, overrides = {}, btnEl = null) {
       activeTtsAbort = null;
       activeSpeakKey = null;
       if (overrides.showStatus && previewPlayer && wavUrl) {
-        previewPlayer.src = wavUrl;
-        previewPlayer.playbackRate = state.speed;
+        configureHtmlAudio(previewPlayer, wavUrl, false);
         previewPlayer.classList.remove('hidden');
       }
       return;
@@ -998,13 +1009,12 @@ async function speakText(text, overrides = {}, btnEl = null) {
         activeTtsAbort = null;
         activeSpeakKey = null;
         if (overrides.showStatus && previewPlayer) {
-          previewPlayer.src = audioUrl;
-          previewPlayer.playbackRate = state.speed;
+          configureHtmlAudio(previewPlayer, audioUrl, true);
           previewPlayer.classList.remove('hidden');
           currentAudio = previewPlayer;
         } else {
-          currentAudio = new Audio(audioUrl);
-          currentAudio.playbackRate = state.speed;
+          currentAudio = new Audio();
+          configureHtmlAudio(currentAudio, audioUrl, true);
         }
         try {
           await currentAudio.play();

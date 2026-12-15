@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="TalkTrip" />
   <meta name="theme-color" content="#FFFFFF" />
   <title>TalkTrip — 出國英語口說教練</title>
-  <link rel="stylesheet" href="style.css?v=2.1" />
+  <link rel="stylesheet" href="style.css?v=2.7" />
 </head>
 <body>
 
@@ -201,6 +201,18 @@
           </div>
         </div>
 
+        <!-- Per-Model Usage & Availability Tracker -->
+        <div class="usage-panel">
+          <div class="usage-header">
+            <span class="usage-title">📊 今日各模型使用量與狀態（點模型可直接切換）</span>
+            <button id="btn-reset-usage" type="button" class="text-btn">歸零統計</button>
+          </div>
+          <div id="model-usage-list" class="usage-list"></div>
+          <p class="help-text usage-note">
+            💡 說明：此處為本機即時統計（每天自動歸零），若剛撞到免費上限會顯示「⏳ 冷卻中 60 秒」；實際精準剩餘額度可至 Google AI Studio 後台查看。
+          </p>
+        </div>
+
         <div class="form-grid">
           <div class="form-group">
             <label for="setting-tts">英文發音來源</label>
@@ -247,12 +259,12 @@
             <input id="input-import-nb" type="file" accept=".json" hidden />
           </label>
         </div>
-        <p class="version-text">版本：v2.6（省額度優化・高免費額度模型自動備援）</p>
+        <p class="version-text">版本：v2.7（各模型今日使用量與可用狀態燈號）</p>
       </div>
     </section>
 
   </main>
 
-  <script src="app.js?v=2.6"></script>
+  <script src="app.js?v=2.7"></script>
 </body>
 </html>

@@ -268,6 +268,16 @@ function loadLastScenario() {
   return 'customs';
 }
 
+function loadModelUsage() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('talktrip_model_usage_v1') || '{}');
+    if (saved && saved.date === getTodayKey() && saved.models && typeof saved.models === 'object') {
+      return saved;
+    }
+  } catch (e) {}
+  return { date: getTodayKey(), models: {} };
+}
+
 let state = {
   activeTab: 'chat',
   scenarioId: loadLastScenario(),
@@ -280,6 +290,7 @@ let state = {
   messages: [],
   currentHints: [],
   chatSessions: loadChatSessions(),
+  modelUsage: loadModelUsage(),
   notebook: loadNotebook(),
   settings: loadSettings(),
   practice: loadPractice(),
@@ -288,6 +299,62 @@ let state = {
   activeQuizId: null,
   quizResults: {}
 };
+
+function saveModelUsage() {
+  try {
+    localStorage.setItem('talktrip_model_usage_v1', JSON.stringify(state.modelUsage));
+  } catch (e) {}
+}
+
+function getModelHealth(modelId) {
+  if (state.modelUsage.date !== getTodayKey()) {
+    state.modelUsage = { date: getTodayKey(), models: {} };
+    saveModelUsage();
+  }
+  const entry = state.modelUsage.models[modelId] || { count: 0, recent: [], cooldownUntil: 0, status: 'ok' };
+  const now = Date.now();
+  const recent1m = (entry.recent || []).filter(ts => now - ts < 60000).length;
+  const cooldownLeft = entry.cooldownUntil > now ? Math.ceil((entry.cooldownUntil - now) / 1000) : 0;
+
+  if (cooldownLeft > 0) {
+    return { state: 'cooldown', icon: '⏳', label: `冷卻 ${cooldownLeft}s`, count: entry.count || 0, recent1m };
+  }
+  if (entry.status === 'unavailable') {
+    return { state: 'error', icon: '🔴', label: '不可用', count: entry.count || 0, recent1m };
+  }
+  return { state: 'ok', icon: '🟢', label: '可用', count: entry.count || 0, recent1m };
+}
+
+function recordModelUsage(modelId, outcome) {
+  if (!modelId) return;
+  if (state.modelUsage.date !== getTodayKey()) {
+    state.modelUsage = { date: getTodayKey(), models: {} };
+  }
+  const now = Date.now();
+  const prev = state.modelUsage.models[modelId] || { count: 0, recent: [], cooldownUntil: 0, status: 'ok' };
+  const recent = (prev.recent || []).filter(ts => now - ts < 60000);
+
+  if (outcome === 'ok') {
+    prev.count = (prev.count || 0) + 1;
+    recent.push(now);
+    prev.recent = recent;
+    prev.cooldownUntil = 0;
+    prev.status = 'ok';
+  } else if (outcome === '429') {
+    prev.recent = recent;
+    prev.cooldownUntil = now + 60000;
+    prev.status = 'cooldown';
+  } else if (outcome === 'unavailable') {
+    prev.recent = recent;
+    prev.status = 'unavailable';
+  }
+
+  state.modelUsage.models[modelId] = prev;
+  saveModelUsage();
+  if (state.activeTab === 'settings') {
+    populateModelSelect(loadCachedModels());
+  }
+}
 
 function saveCurrentChatSession() {
   state.chatSessions[state.scenarioId] = {
@@ -449,10 +516,15 @@ async function postGeminiEndpoint(model, apiKey, payload) {
     clearTimeout(timer);
     if (res.ok) {
       preferredEndpointIndex = idx;
+      recordModelUsage(model, 'ok');
       return await res.json();
     }
     if (res.status === 429) {
+      recordModelUsage(model, '429');
       throw new Error('免費額度剛才請求太頻繁，請稍等 15～30 秒再試');
+    }
+    if (res.status === 404 || res.status === 403) {
+      recordModelUsage(model, 'unavailable');
     }
     let detail = `HTTP ${res.status}`;
     try {
@@ -1924,10 +1996,42 @@ function populateModelSelect(models) {
   if (current && !list.some(m => m.id === current)) {
     list.unshift({ id: current, label: current });
   }
-  select.innerHTML = list.map(m =>
-    `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`
-  ).join('');
+  select.innerHTML = list.map(m => {
+    const h = getModelHealth(m.id);
+    const suffix = ` — 今日 ${h.count} 次（${h.label}）`;
+    return `<option value="${escapeHtml(m.id)}">${h.icon} ${escapeHtml(m.label)}${escapeHtml(suffix)}</option>`;
+  }).join('');
   select.value = current;
+  renderModelUsageList(list);
+}
+
+function renderModelUsageList(models) {
+  const container = document.getElementById('model-usage-list');
+  if (!container) return;
+  const list = models || loadCachedModels();
+  container.innerHTML = list.map(m => {
+    const h = getModelHealth(m.id);
+    const selected = m.id === state.settings.model;
+    return `
+      <button type="button" class="usage-item ${selected ? 'selected' : ''}" data-action="pick-model" data-id="${escapeHtml(m.id)}">
+        <div class="usage-left">
+          <span>${h.icon}</span>
+          <span class="usage-name">${escapeHtml(m.id)}</span>
+        </div>
+        <div class="usage-right">
+          <span>今日 ${h.count} 次</span>
+          <span class="usage-pill ${h.state}">${escapeHtml(selected ? '使用中' : h.label)}</span>
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+function resetModelUsage() {
+  state.modelUsage = { date: getTodayKey(), models: {} };
+  saveModelUsage();
+  populateModelSelect(loadCachedModels());
+  setModelListStatus('✓ 已歸零今日各模型本機使用統計。');
 }
 
 function setModelListStatus(msg) {
@@ -2170,11 +2274,13 @@ function bindEvents() {
   document.getElementById('btn-mask').addEventListener('click', toggleMaskAnswers);
   document.getElementById('btn-toggle-key').addEventListener('click', toggleKeyVisibility);
   document.getElementById('btn-refresh-models').addEventListener('click', fetchAvailableModels);
+  document.getElementById('btn-reset-usage').addEventListener('click', resetModelUsage);
   document.getElementById('setting-model').addEventListener('change', () => {
     state.settings.model = document.getElementById('setting-model').value;
     try {
       localStorage.setItem('talktrip_settings_v3', JSON.stringify(state.settings));
     } catch (e) {}
+    renderModelUsageList(loadCachedModels());
     setModelListStatus(`✓ 已切換對話模型為：${state.settings.model}`);
   });
   document.getElementById('setting-voice').addEventListener('change', onVoiceSelectChange);
@@ -2207,6 +2313,16 @@ function bindEvents() {
       startSpeakingQuiz(target.dataset.id);
     } else if (action === 'reveal-answer') {
       target.classList.toggle('revealed');
+    } else if (action === 'pick-model') {
+      const modelId = target.dataset.id;
+      if (modelId) {
+        state.settings.model = modelId;
+        try {
+          localStorage.setItem('talktrip_settings_v3', JSON.stringify(state.settings));
+        } catch (e) {}
+        populateModelSelect(loadCachedModels());
+        setModelListStatus(`✓ 已切換對話模型為：${modelId}`);
+      }
     }
   });
 }

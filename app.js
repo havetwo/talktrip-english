@@ -251,9 +251,26 @@ function loadPractice() {
   }
 }
 
+function loadChatSessions() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('talktrip_chats_v1') || '{}');
+    return (saved && typeof saved === 'object') ? saved : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function loadLastScenario() {
+  try {
+    const id = localStorage.getItem('talktrip_last_scenario_v1');
+    if (id && SCENARIOS.some(s => s.id === id)) return id;
+  } catch (e) {}
+  return 'customs';
+}
+
 let state = {
   activeTab: 'chat',
-  scenarioId: 'customs',
+  scenarioId: loadLastScenario(),
   stepIndex: 0,
   speed: 0.8,
   showZh: true,
@@ -262,6 +279,7 @@ let state = {
   notebookFilter: '全部',
   messages: [],
   currentHints: [],
+  chatSessions: loadChatSessions(),
   notebook: loadNotebook(),
   settings: loadSettings(),
   practice: loadPractice(),
@@ -270,6 +288,18 @@ let state = {
   activeQuizId: null,
   quizResults: {}
 };
+
+function saveCurrentChatSession() {
+  state.chatSessions[state.scenarioId] = {
+    stepIndex: state.stepIndex,
+    messages: state.messages.slice(-60),
+    currentHints: state.currentHints
+  };
+  try {
+    localStorage.setItem('talktrip_chats_v1', JSON.stringify(state.chatSessions));
+    localStorage.setItem('talktrip_last_scenario_v1', state.scenarioId);
+  } catch (e) {}
+}
 
 function saveNotebook() {
   try {
@@ -1175,31 +1205,48 @@ function getCurrentScenario() {
   return SCENARIOS.find(s => s.id === state.scenarioId) || SCENARIOS[0];
 }
 
-function startScenario(scenarioId) {
+function startScenario(scenarioId, forceReset = false) {
   state.scenarioId = scenarioId;
-  state.stepIndex = 0;
   state.showHints = false;
   const sc = getCurrentScenario();
-  const first = sc.steps[0];
-  state.currentHints = first.hints;
-  state.messages = [
-    {
-      id: Date.now(),
-      sender: 'ai',
-      role: sc.role,
-      en: first.aiEn,
-      zh: first.aiZh
-    }
-  ];
+  const saved = !forceReset ? state.chatSessions[scenarioId] : null;
+
+  if (saved && Array.isArray(saved.messages) && saved.messages.length > 0) {
+    state.stepIndex = Number(saved.stepIndex) || 0;
+    state.messages = saved.messages;
+    state.currentHints = (Array.isArray(saved.currentHints) && saved.currentHints.length > 0)
+      ? saved.currentHints
+      : sc.steps[0].hints;
+  } else {
+    state.stepIndex = 0;
+    const first = sc.steps[0];
+    state.currentHints = first.hints;
+    state.messages = [
+      {
+        id: Date.now(),
+        sender: 'ai',
+        role: sc.role,
+        en: first.aiEn,
+        zh: first.aiZh
+      }
+    ];
+  }
+
+  saveCurrentChatSession();
   renderScenarios();
   renderChat();
   renderHints();
   document.getElementById('hint-panel').classList.add('hidden');
-  prefetchSpeech(first.aiEn);
+
+  const lastAi = [...state.messages].reverse().find(m => m.sender === 'ai');
+  if (lastAi?.en) prefetchSpeech(lastAi.en);
 }
 
 function resetScenario() {
-  startScenario(state.scenarioId);
+  if (state.messages.length > 1) {
+    if (!confirm('確定要清除這個情境的對話紀錄，從頭開始嗎？')) return;
+  }
+  startScenario(state.scenarioId, true);
 }
 
 async function sendMessage() {
@@ -1248,6 +1295,7 @@ async function sendMessage() {
         zh: result.replyZh
       });
       state.isLoading = false;
+      saveCurrentChatSession();
       renderChat();
       renderHints();
       speakText(result.replyEn);
@@ -1285,6 +1333,7 @@ async function sendMessage() {
       zh: nextZh
     });
     state.isLoading = false;
+    saveCurrentChatSession();
     renderChat();
     renderHints();
     speakText(nextEn);
@@ -1303,6 +1352,7 @@ function saveCorrectionToNotebook(msgId) {
     explanation: msg.correction.explanation,
     learned: false
   });
+  saveCurrentChatSession();
   saveNotebook();
   renderChat();
   renderNotebook();
@@ -1696,5 +1746,5 @@ renderStreakBar();
 updateHeaderStatus();
 renderSettingsForm();
 checkLevelUpBanner();
-startScenario('customs');
+startScenario(state.scenarioId);
 

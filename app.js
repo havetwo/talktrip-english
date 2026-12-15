@@ -429,11 +429,24 @@ async function postGeminiEndpoint(model, apiKey, payload) {
   let lastDetail = 'Unknown error';
   for (const idx of order) {
     const ep = endpoints[idx];
-    const res = await fetch(ep.url, {
-      method: 'POST',
-      headers: ep.headers,
-      body: JSON.stringify(payload)
-    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    let res;
+    try {
+      res = await fetch(ep.url, {
+        method: 'POST',
+        headers: ep.headers,
+        signal: ctrl.signal,
+        body: JSON.stringify(payload)
+      });
+    } catch (fetchErr) {
+      clearTimeout(timer);
+      if (fetchErr.name === 'AbortError') {
+        throw new Error('連線逾時（12秒），自動嘗試其他模型');
+      }
+      throw fetchErr;
+    }
+    clearTimeout(timer);
     if (res.ok) {
       preferredEndpointIndex = idx;
       return await res.json();
@@ -454,56 +467,36 @@ async function postGeminiEndpoint(model, apiKey, payload) {
   throw new Error(lastDetail);
 }
 
+function getFastThinkingConfig(modelId) {
+  const id = String(modelId || '').toLowerCase();
+  if (id.includes('flash-lite') || id.includes('3.6-flash') || id.includes('3-flash-preview')) {
+    return { thinkingLevel: 'MINIMAL' };
+  }
+  if (id.startsWith('gemini-3') || id.startsWith('gemini-4')) {
+    return { thinkingLevel: 'LOW' };
+  }
+  return null;
+}
+
 async function callGeminiChat(userText) {
   const sc = getCurrentScenario();
   const levelInfo = LEVEL_GUIDE[state.settings.level] || LEVEL_GUIDE['A1+'];
-  const historyText = state.messages.slice(-10).map(m =>
-    m.sender === 'ai' ? `AI (${sc.role}): ${m.en}` : `User: ${m.text}`
+  const historyText = state.messages.slice(-6).map(m =>
+    m.sender === 'ai' ? `AI: ${m.en}` : `User: ${m.text}`
   ).join('\n');
 
-  const systemInstruction = `You are a warm, encouraging English speaking coach roleplaying as "${sc.role}".
-Scenario context: ${sc.promptContext}
-User English level: ${levelInfo.prompt}
-User native language: Traditional Chinese (Taiwan).
-
-Rules:
-1. Reply naturally to keep the conversation going endlessly (never abruptly end the chat unless the user says goodbye).
-2. Match your vocabulary and sentence length strictly to the user's level (${state.settings.level}).
-3. Provide a natural Traditional Chinese (Taiwan) translation of your reply.
-4. Gently check ONLY the user's latest English message for grammar, tense, preposition, vocabulary, or Chinglish errors. If it's already natural and clear, set hasError to false.
-5. Provide 2 helpful suggested next replies (hints) suitable for ${state.settings.level}.
-
-Return ONLY valid JSON matching this schema:
-{
-  "replyEn": "string",
-  "replyZh": "string",
-  "hasError": boolean,
-  "category": "時態 | 介係詞 | 中式英文 | 單字 | 禮貌用法 | 句型擴充",
-  "corrected": "string",
-  "explanation": "string (short, encouraging Traditional Chinese explanation)",
-  "hints": [
-    { "en": "string", "zh": "string" },
-    { "en": "string", "zh": "string" }
-  ]
-}`;
-
-  const payload = {
-    systemInstruction: { parts: [{ text: systemInstruction }] },
-    contents: [{
-      role: 'user',
-      parts: [{ text: `Conversation so far:\n${historyText}\n\nLatest user message to reply to and gently check: "${userText}"` }]
-    }],
-    generationConfig: {
-      responseMimeType: 'application/json',
-      temperature: 0.7
-    }
-  };
+  const systemInstruction = `Roleplay as "${sc.role}" (${sc.promptContext}).
+User: Taiwan learner, ${levelInfo.prompt}.
+Reply in 1-2 short ${state.settings.level} English sentences to continue chat + Traditional Chinese translation.
+Gently check ONLY the user's latest message for errors (set hasError=false if clear). Give 2 short reply hints.
+Return JSON only:
+{"replyEn":"","replyZh":"","hasError":false,"category":"時態|介係詞|中式英文|單字|禮貌用法|句型擴充","corrected":"","explanation":"","hints":[{"en":"","zh":""},{"en":"","zh":""}]}`;
 
   const apiKey = state.settings.apiKey.trim();
   const selectEl = document.getElementById('setting-model');
   const availableModels = selectEl
     ? Array.from(selectEl.options).map(o => o.value)
-    : ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-neon'];
+    : ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-neon', 'gemini-4-hydrogen'];
 
   const candidates = [
     state.settings.model,
@@ -516,14 +509,44 @@ Return ONLY valid JSON matching this schema:
 
   for (let i = 0; i < candidates.length; i++) {
     const modelId = candidates[i];
+    const thinkingConfig = getFastThinkingConfig(modelId);
+    const generationConfig = {
+      responseMimeType: 'application/json',
+      temperature: 0.7
+    };
+    if (thinkingConfig) {
+      generationConfig.thinkingConfig = thinkingConfig;
+    }
+
+    const payload = {
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{
+        role: 'user',
+        parts: [{ text: `Chat:\n${historyText}\n\nLatest user message: "${userText}"` }]
+      }],
+      generationConfig
+    };
+
     try {
       data = await postGeminiEndpoint(modelId, apiKey, payload);
       usedModel = modelId;
       break;
     } catch (err) {
+      // If a custom/older model rejects thinkingConfig with HTTP 400, retry once without it
+      if (thinkingConfig && String(err.message || '').toLowerCase().includes('thinking')) {
+        delete payload.generationConfig.thinkingConfig;
+        try {
+          data = await postGeminiEndpoint(modelId, apiKey, payload);
+          usedModel = modelId;
+          break;
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
       lastErr = err;
-      const isQuota = String(err.message || '').includes('頻繁') || String(err.message || '').includes('429');
-      if (!isQuota || i === candidates.length - 1) {
+      const msg = String(err.message || '');
+      const shouldFailover = msg.includes('頻繁') || msg.includes('429') || msg.includes('逾時') || msg.includes('503');
+      if (!shouldFailover || i === candidates.length - 1) {
         throw err;
       }
     }
@@ -538,7 +561,7 @@ Return ONLY valid JSON matching this schema:
     } catch (e) {}
     renderSettingsForm();
     document.getElementById('voice-status').textContent =
-      `⚡ 原模型額度已滿，已自動切換為 ${usedModel} 繼續對話！`;
+      `⚡ 原模型忙碌或額度滿，已自動切換為 ${usedModel} 繼續對話！`;
   }
 
   let rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -1575,14 +1598,14 @@ function renderNotebook() {
 
 // ==================== SETTINGS & BACKUP ====================
 const DEFAULT_CHAT_MODELS = [
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash（推薦・快速穩定）' },
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite（高免費額度）' },
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen（最新高效）' },
+  { id: 'gemini-3.5-flash-lite', label: '⚡ Gemini 3.5 Flash-Lite（最快秒回・高免費額度）' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash（快速穩定・低思考）' },
   { id: 'gemini-4-neon', label: 'Gemini 4 Neon（最新輕快）' },
-  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon（旗艦推理）' },
-  { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash（備用）' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen（最新高效）' },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon（旗艦推理・較慢）' },
+  { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash（快速備用）' },
   { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite（輕量備用）' },
-  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview（進階解析）' },
+  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview（深度解析・較慢）' },
   { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview（備用）' }
 ];
 

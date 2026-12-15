@@ -1136,13 +1136,15 @@ body {
   font-size: 16px;
 }
 
-.apikey-row {
+.apikey-row,
+.model-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.apikey-row .form-input {
+.apikey-row .form-input,
+.model-row .form-select {
   flex: 1;
   min-width: 0;
 }

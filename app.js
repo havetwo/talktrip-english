@@ -487,7 +487,7 @@ Return ONLY valid JSON matching this schema:
   ]
 }`;
 
-  const data = await postGeminiEndpoint(state.settings.model, state.settings.apiKey.trim(), {
+  const payload = {
     systemInstruction: { parts: [{ text: systemInstruction }] },
     contents: [{
       role: 'user',
@@ -497,7 +497,50 @@ Return ONLY valid JSON matching this schema:
       responseMimeType: 'application/json',
       temperature: 0.7
     }
-  });
+  };
+
+  const apiKey = state.settings.apiKey.trim();
+  const selectEl = document.getElementById('setting-model');
+  const availableModels = selectEl
+    ? Array.from(selectEl.options).map(o => o.value)
+    : ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-neon'];
+
+  const candidates = [
+    state.settings.model,
+    ...availableModels.filter(m => m !== state.settings.model)
+  ].slice(0, 4);
+
+  let data = null;
+  let usedModel = state.settings.model;
+  let lastErr = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const modelId = candidates[i];
+    try {
+      data = await postGeminiEndpoint(modelId, apiKey, payload);
+      usedModel = modelId;
+      break;
+    } catch (err) {
+      lastErr = err;
+      const isQuota = String(err.message || '').includes('頻繁') || String(err.message || '').includes('429');
+      if (!isQuota || i === candidates.length - 1) {
+        throw err;
+      }
+    }
+  }
+
+  if (!data) throw lastErr || new Error('Gemini 對話失敗');
+
+  if (usedModel !== state.settings.model) {
+    state.settings.model = usedModel;
+    try {
+      localStorage.setItem('talktrip_settings_v3', JSON.stringify(state.settings));
+    } catch (e) {}
+    renderSettingsForm();
+    document.getElementById('voice-status').textContent =
+      `⚡ 原模型額度已滿，已自動切換為 ${usedModel} 繼續對話！`;
+  }
+
   let rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
   rawText = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
   return JSON.parse(rawText);
@@ -1521,7 +1564,96 @@ function renderNotebook() {
 }
 
 // ==================== SETTINGS & BACKUP ====================
+const DEFAULT_CHAT_MODELS = [
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash（推薦・快速穩定）' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite（高免費額度）' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen（最新高效）' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon（最新輕快）' },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon（旗艦推理）' },
+  { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash（備用）' },
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite（輕量備用）' },
+  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview（進階解析）' },
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview（備用）' }
+];
+
+function loadCachedModels() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('talktrip_models_v1') || 'null');
+    if (Array.isArray(saved) && saved.length > 0) return saved;
+  } catch (e) {}
+  return DEFAULT_CHAT_MODELS;
+}
+
+function populateModelSelect(models) {
+  const select = document.getElementById('setting-model');
+  if (!select) return;
+  const current = state.settings.model;
+  const list = [...models];
+  if (current && !list.some(m => m.id === current)) {
+    list.unshift({ id: current, label: current });
+  }
+  select.innerHTML = list.map(m =>
+    `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`
+  ).join('');
+  select.value = current;
+}
+
+function setModelListStatus(msg) {
+  const el = document.getElementById('model-list-status');
+  if (!el) return;
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+  } else {
+    el.classList.remove('hidden');
+    el.textContent = msg;
+  }
+}
+
+async function fetchAvailableModels() {
+  const apiKey = document.getElementById('setting-apikey').value.trim() || state.settings.apiKey.trim();
+  if (!apiKey) {
+    setModelListStatus('ℹ️ 請先在上方貼上 Gemini API Key，再按「🔄 載入全部」。');
+    return;
+  }
+  setModelListStatus('⏳ 正在向 Google 查詢你這組 Key 可用的全部對話模型...');
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+      method: 'GET',
+      headers: { 'x-goog-api-key': apiKey }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const excludeRe = /(tts|image|imagen|veo|embedding|aqa|transcribe|live|audio|robotics|computer-use|deep-research|nano-banana|gemma-3n)/i;
+    const fetched = (data.models || [])
+      .filter(m =>
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent') &&
+        typeof m.name === 'string' &&
+        !excludeRe.test(m.name)
+      )
+      .map(m => {
+        const id = m.name.replace(/^models\//, '');
+        const label = m.displayName ? `${m.displayName}（${id}）` : id;
+        return { id, label };
+      });
+
+    if (fetched.length === 0) throw new Error('沒有找到支援對話的模型');
+
+    // Sort newest Gemini 4 & 3 models first
+    fetched.sort((a, b) => b.id.localeCompare(a.id));
+    try {
+      localStorage.setItem('talktrip_models_v1', JSON.stringify(fetched));
+    } catch (e) {}
+    populateModelSelect(fetched);
+    setModelListStatus(`✅ 已載入全部 ${fetched.length} 個可用模型！額度用完時隨時切下一個即可。`);
+  } catch (err) {
+    setModelListStatus(`⚠️ 無法取得清單（${err.message}），已保留內建的 ${DEFAULT_CHAT_MODELS.length} 個主流模型供切換。`);
+  }
+}
+
 function renderSettingsForm() {
+  populateModelSelect(loadCachedModels());
   document.getElementById('setting-apikey').value = state.settings.apiKey;
   document.getElementById('setting-level').value = state.settings.level;
   document.getElementById('setting-model').value = state.settings.model;
@@ -1705,6 +1837,14 @@ function bindEvents() {
 
   document.getElementById('btn-mask').addEventListener('click', toggleMaskAnswers);
   document.getElementById('btn-toggle-key').addEventListener('click', toggleKeyVisibility);
+  document.getElementById('btn-refresh-models').addEventListener('click', fetchAvailableModels);
+  document.getElementById('setting-model').addEventListener('change', () => {
+    state.settings.model = document.getElementById('setting-model').value;
+    try {
+      localStorage.setItem('talktrip_settings_v3', JSON.stringify(state.settings));
+    } catch (e) {}
+    setModelListStatus(`✓ 已切換對話模型為：${state.settings.model}`);
+  });
   document.getElementById('setting-voice').addEventListener('change', onVoiceSelectChange);
   document.getElementById('btn-save-settings').addEventListener('click', saveSettings);
   document.getElementById('btn-test-voice').addEventListener('click', testVoicePreview);

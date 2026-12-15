@@ -1281,7 +1281,263 @@ function getCurrentScenario() {
   return SCENARIOS.find(s => s.id === state.scenarioId) || SCENARIOS[0];
 }
 
-function startScenario(scenarioId, forceReset = false) {
+const RANDOM_OPENERS = {
+  customs: [
+    {
+      aiEn: "Good afternoon! May I see your passport, please? What is the purpose of your visit?",
+      aiZh: "午安！請讓我看一下你的護照。請問你這次來訪的目的是什麼？",
+      hints: [
+        { en: "Here is my passport. I'm here for sightseeing.", zh: "這是我的護照。我是來觀光的。" },
+        { en: "I'm here on vacation for five days.", zh: "我是來度假五天的。" }
+      ]
+    },
+    {
+      aiEn: "Welcome! Do you have any food, fruit, or expensive gifts to declare in your luggage?",
+      aiZh: "歡迎！請問你的行李裡有需要申報的食物、水果或貴重禮品嗎？",
+      hints: [
+        { en: "No, I have nothing to declare. Just clothes.", zh: "沒有，我沒有東西要申報，只有衣服。" },
+        { en: "I only have some snacks from Taiwan.", zh: "我只有帶一些台灣零食。" }
+      ]
+    },
+    {
+      aiEn: "Hi there! Where will you be staying during your trip, and do you have a return ticket?",
+      aiZh: "你好！請問你這趟旅程會住在哪裡？有回程機票嗎？",
+      hints: [
+        { en: "Yes, I have a return ticket. I'm staying at a hotel downtown.", zh: "有的，我有回程機票，我住在市區的飯店。" },
+        { en: "I'll stay near the main station for one week.", zh: "我會在主車站附近住一週。" }
+      ]
+    },
+    {
+      aiEn: "Hello! Are you visiting this city alone, or are you traveling with family or friends?",
+      aiZh: "你好！你是一個人來這座城市玩，還是跟家人朋友一起來？",
+      hints: [
+        { en: "I'm traveling alone for the first time!", zh: "我第一次一個人自助旅行！" },
+        { en: "I'm here with my friends for a short trip.", zh: "我跟朋友一起來短途旅行。" }
+      ]
+    }
+  ],
+  hotel: [
+    {
+      aiEn: "Welcome to Sun Hotel! Do you have a reservation?",
+      aiZh: "歡迎來到太陽飯店！請問你有訂房嗎？",
+      hints: [
+        { en: "Yes, I have a reservation under my name.", zh: "有的，我有以我的名字訂房。" },
+        { en: "Hi, I'd like to check in, please.", zh: "你好，我想辦理入住。" }
+      ]
+    },
+    {
+      aiEn: "Good morning! Your room will be ready at 3 PM. Would you like to leave your luggage here first?",
+      aiZh: "早安！你的房間下午 3 點才會準備好，要先寄放行李在這裡嗎？",
+      hints: [
+        { en: "Yes, please! That would be very helpful.", zh: "好的麻煩你！這樣幫大忙了。" },
+        { en: "Sure, I'll come back around 4 PM.", zh: "好啊，我大概下午 4 點回來。" }
+      ]
+    },
+    {
+      aiEn: "Hi! Would you prefer a quiet room on a high floor, or a room near the elevator?",
+      aiZh: "你好！你比較喜歡高樓層安靜的房間，還是靠近電梯的房間？",
+      hints: [
+        { en: "A quiet room on a high floor, please.", zh: "請給我高樓層安靜的房間，謝謝。" },
+        { en: "Near the elevator is fine, thank you.", zh: "靠近電梯就可以了，謝謝。" }
+      ]
+    },
+    {
+      aiEn: "Hello! Would you like to add our buffet breakfast to your stay? It's 15 dollars per day.",
+      aiZh: "你好！請問住宿要加購我們的自助早餐嗎？每天是 15 美元。",
+      hints: [
+        { en: "Yes, I'd like breakfast for two mornings.", zh: "好，我想加購兩天早上的早餐。" },
+        { en: "No, thank you. I want to try local cafes.", zh: "不用了謝謝，我想試試當地咖啡廳。" }
+      ]
+    }
+  ],
+  restaurant: [
+    {
+      aiEn: "Hi there! Are you ready to order, or do you need a few more minutes?",
+      aiZh: "你好！請問準備好點餐了嗎，還是需要再看幾分鐘？",
+      hints: [
+        { en: "I'm ready to order. I'd like a cheeseburger, please.", zh: "我準備好了，我想要一份起司漢堡。" },
+        { en: "Could I have a few more minutes, please?", zh: "可以再給我幾分鐘嗎？" }
+      ]
+    },
+    {
+      aiEn: "Welcome! Table for one? Would you like to sit inside or by the window?",
+      aiZh: "歡迎光臨！請問是一位嗎？想坐裡面還是靠窗的位置？",
+      hints: [
+        { en: "Yes, just one person. By the window, please.", zh: "對，一位。請給我靠窗的位置。" },
+        { en: "Anywhere inside is fine, thank you!", zh: "裡面的位置都可以，謝謝！" }
+      ]
+    },
+    {
+      aiEn: "Good evening! Would you like something to drink first? Our fresh lemonade is very popular!",
+      aiZh: "晚安！要先點飲料嗎？我們的新鮮檸檬汁超受歡迎喔！",
+      hints: [
+        { en: "Sounds good! I'll have a fresh lemonade, less ice please.", zh: "聽起來不錯！我要一杯新鮮檸檬汁，少冰謝謝。" },
+        { en: "Just ice water for now, thank you.", zh: "目前只要冰水就好，謝謝。" }
+      ]
+    },
+    {
+      aiEn: "Before I take your order, do you have any food allergies, or do you like spicy food?",
+      aiZh: "點餐前想先確認，你對任何食物過敏嗎？或是你喜歡吃辣嗎？",
+      hints: [
+        { en: "No allergies, and I like a little bit of spice.", zh: "沒有過敏，我喜歡吃一點小辣。" },
+        { en: "I can't eat spicy food. Do you have something mild?", zh: "我不能吃辣，有不辣的餐點嗎？" }
+      ]
+    }
+  ],
+  directions: [
+    {
+      aiEn: "Hi! You look a bit lost. Can I help you find somewhere?",
+      aiZh: "嗨！你看起來有點迷路，需要我幫你找地方嗎？",
+      hints: [
+        { en: "Excuse me, how do I get to the subway station?", zh: "不好意思，請問地鐵站怎麼走？" },
+        { en: "Yes, please! Where is the nearest bus stop?", zh: "好的謝謝！請問最近的公車站在哪裡？" }
+      ]
+    },
+    {
+      aiEn: "Hey! Are you trying to buy a train ticket? This machine can be a bit tricky!",
+      aiZh: "嗨！你正在買火車票嗎？這台售票機有點複雜喔！",
+      hints: [
+        { en: "Yes! I want to go to the city center. How much is it?", zh: "對！我想去市中心，請問多少錢？" },
+        { en: "Thank you! Can I pay with a credit card here?", zh: "謝謝你！這裡可以刷信用卡嗎？" }
+      ]
+    },
+    {
+      aiEn: "Hello! Are you waiting for the airport bus too? Which terminal are you going to?",
+      aiZh: "你好！你也在等機場巴士嗎？請問你要去第幾航廈？",
+      hints: [
+        { en: "Yes, I'm going to Terminal 2. Does this bus stop there?", zh: "對，我要去第二航廈。這班車會停那裡嗎？" },
+        { en: "How long does it take to get to the airport?", zh: "請問到機場大概需要多久？" }
+      ]
+    },
+    {
+      aiEn: "Hi there! Are you looking for a good place to eat or visit around this neighborhood?",
+      aiZh: "你好！你在這附近找好吃的餐廳或好玩的地方嗎？",
+      hints: [
+        { en: "Yes! Could you recommend a good local restaurant nearby?", zh: "對！可以推薦附近好吃的當地餐廳嗎？" },
+        { en: "I'm looking for a coffee shop. Is there one close by?", zh: "我在找咖啡店，附近有嗎？" }
+      ]
+    }
+  ],
+  shopping: [
+    {
+      aiEn: "Hello! Welcome in. Are you looking for anything special today?",
+      aiZh: "你好！歡迎光臨。今天有在找什麼特別的東西嗎？",
+      hints: [
+        { en: "I'm just looking around, thank you.", zh: "我只是先隨便看看，謝謝。" },
+        { en: "I'm looking for a T-shirt or a light jacket.", zh: "我想找一件 T 恤或薄外套。" }
+      ]
+    },
+    {
+      aiEn: "That jacket looks great! Would you like to try it on? The fitting room is right over there.",
+      aiZh: "那件外套很好看耶！要試穿看看嗎？試衣間就在那邊喔。",
+      hints: [
+        { en: "Yes, please! Do you have this in a larger size?", zh: "好啊謝謝！這件有大一號的尺寸嗎？" },
+        { en: "Thank you, where is the mirror?", zh: "謝謝，請問鏡子在哪裡？" }
+      ]
+    },
+    {
+      aiEn: "Hi! Are you shopping for souvenirs for your family or friends back home?",
+      aiZh: "嗨！你正在幫家鄉的家人或朋友挑伴手禮嗎？",
+      hints: [
+        { en: "Yes! What are your most popular local snacks?", zh: "對！請問你們最受歡迎的當地零食是什麼？" },
+        { en: "I'm looking for small gifts under 20 dollars.", zh: "我想找 20 美元以下的小禮物。" }
+      ]
+    },
+    {
+      aiEn: "Ready to check out? We also offer tax-free shopping if you have your passport!",
+      aiZh: "準備結帳了嗎？如果你有帶護照，我們也有提供免稅服務喔！",
+      hints: [
+        { en: "Oh great! Here is my passport. I'll pay by card.", zh: "太好了！這是我的護照，我想刷卡。" },
+        { en: "Thank you! Can I also get a shopping bag?", zh: "謝謝！可以也給我一個購物袋嗎？" }
+      ]
+    }
+  ],
+  chat: [
+    {
+      aiEn: "Hey! Nice to meet you. What do you usually do on weekends?",
+      aiZh: "嗨！很高興認識你。你週末通常都做些什麼呢？",
+      hints: [
+        { en: "I usually stay at home and play video games.", zh: "我通常待在家裡玩電動。" },
+        { en: "I like to read books and watch movies on weekends.", zh: "我週末喜歡看書和看電影。" }
+      ]
+    },
+    {
+      aiEn: "Hi! If you could travel anywhere in the world next month, where would you go and why?",
+      aiZh: "嗨！如果下個月可以飛去世界任何地方旅遊，你最想去哪裡？為什麼？",
+      hints: [
+        { en: "I want to go to Japan because I love the food.", zh: "我想去日本，因為我超愛那裡的食物。" },
+        { en: "I'd love to visit Europe to see old buildings.", zh: "我想去歐洲看古老建築。" }
+      ]
+    },
+    {
+      aiEn: "Hey there! Have you watched any good movies or played any fun games lately?",
+      aiZh: "嗨！你最近有看什麼好看的電影，或是玩什麼好玩的遊戲嗎？",
+      hints: [
+        { en: "Yes, I played a really fun game last night!", zh: "有啊，我昨晚玩了一款超好玩的遊戲！" },
+        { en: "I watched an action movie on the weekend.", zh: "我週末看了一部動作片。" }
+      ]
+    },
+    {
+      aiEn: "Hello! I've always wanted to visit Taiwan. What local food should I try first?",
+      aiZh: "你好！我一直很想去台灣玩。你覺得我第一個應該吃什麼在地美食？",
+      hints: [
+        { en: "You must try bubble tea and beef noodle soup!", zh: "你一定要試試珍珠奶茶和牛肉麵！" },
+        { en: "You should visit a night market for street food.", zh: "你應該去夜市吃小吃。" }
+      ]
+    }
+  ]
+};
+
+function pickRandomOpener(scenarioId, avoidText = '') {
+  const pool = RANDOM_OPENERS[scenarioId] || getCurrentScenario().steps;
+  const filtered = pool.filter(item => item.aiEn !== avoidText);
+  const source = filtered.length > 0 ? filtered : pool;
+  return source[Math.floor(Math.random() * source.length)];
+}
+
+async function generateAiRandomOpener(sc, previousEn) {
+  const levelInfo = LEVEL_GUIDE[state.settings.level] || LEVEL_GUIDE['A1+'];
+  const apiKey = state.settings.apiKey.trim();
+  const modelId = state.settings.model || 'gemini-3.5-flash-lite';
+  const thinkingConfig = getFastThinkingConfig(modelId);
+  const generationConfig = {
+    responseMimeType: 'application/json',
+    temperature: 0.95
+  };
+  if (thinkingConfig) generationConfig.thinkingConfig = thinkingConfig;
+
+  const prompt = `Roleplay as "${sc.role}" (${sc.promptContext}).
+User level: ${levelInfo.prompt}.
+Create ONE brand-new, fresh, realistic opening question to start a travel/daily English conversation.
+DO NOT repeat or closely copy this previous opening: "${previousEn}".
+Pick a different sub-situation (e.g., luggage, seat, recommendation, price, weather, hobby, schedule, problem).
+Return JSON only:
+{"aiEn":"1-2 short natural sentences","aiZh":"Traditional Chinese (Taiwan) translation","hints":[{"en":"short sample reply 1","zh":"Chinese 1"},{"en":"short sample reply 2","zh":"Chinese 2"}]}`;
+
+  const payload = {
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig
+  };
+
+  let data;
+  try {
+    data = await postGeminiEndpoint(modelId, apiKey, payload);
+  } catch (err) {
+    if (thinkingConfig) {
+      delete payload.generationConfig.thinkingConfig;
+      data = await postGeminiEndpoint(modelId, apiKey, payload);
+    } else {
+      throw err;
+    }
+  }
+  let rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  rawText = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  const parsed = JSON.parse(rawText);
+  if (!parsed.aiEn || !parsed.aiZh) throw new Error('Invalid opener');
+  return parsed;
+}
+
+function startScenario(scenarioId, forceReset = false, customOpener = null) {
   state.scenarioId = scenarioId;
   state.showHints = false;
   const sc = getCurrentScenario();
@@ -1295,15 +1551,16 @@ function startScenario(scenarioId, forceReset = false) {
       : sc.steps[0].hints;
   } else {
     state.stepIndex = 0;
-    const first = sc.steps[0];
-    state.currentHints = first.hints;
+    const prevFirst = state.messages?.[0]?.en || '';
+    const opener = customOpener || (forceReset ? pickRandomOpener(scenarioId, prevFirst) : sc.steps[0]);
+    state.currentHints = Array.isArray(opener.hints) && opener.hints.length > 0 ? opener.hints : sc.steps[0].hints;
     state.messages = [
       {
         id: Date.now(),
         sender: 'ai',
         role: sc.role,
-        en: first.aiEn,
-        zh: first.aiZh
+        en: opener.aiEn,
+        zh: opener.aiZh
       }
     ];
   }
@@ -1318,10 +1575,34 @@ function startScenario(scenarioId, forceReset = false) {
   if (lastAi?.en) prefetchSpeech(lastAi.en);
 }
 
-function resetScenario() {
+async function resetScenario() {
+  if (state.isLoading) return;
   if (state.messages.length > 1) {
-    if (!confirm('確定要清除這個情境的對話紀錄，從頭開始嗎？')) return;
+    if (!confirm('要換一個全新隨機題目重新開始嗎？（會清除目前這個情境的對話）')) return;
   }
+
+  const sc = getCurrentScenario();
+  const prevFirst = state.messages?.[0]?.en || '';
+
+  // If Gemini API Key is set, generate a brand-new creative opening question via AI
+  if (state.settings.apiKey.trim()) {
+    state.isLoading = true;
+    state.messages = [];
+    renderChat();
+    document.getElementById('voice-status').textContent = '🎲 外師正在為你隨機出新題目...';
+    try {
+      const opener = await generateAiRandomOpener(sc, prevFirst);
+      state.isLoading = false;
+      document.getElementById('voice-status').textContent = '✨ 已產生全新題目！按麥克風或打字開始聊';
+      startScenario(state.scenarioId, true, opener);
+      return;
+    } catch (err) {
+      state.isLoading = false;
+      document.getElementById('voice-status').textContent = '🎲 已隨機切換內建新題目！';
+    }
+  }
+
+  // Fallback / offline: pick a different random opener from the expanded pool
   startScenario(state.scenarioId, true);
 }
 

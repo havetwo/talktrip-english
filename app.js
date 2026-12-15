@@ -532,8 +532,10 @@ Return JSON only:
       usedModel = modelId;
       break;
     } catch (err) {
-      // If a custom/older model rejects thinkingConfig with HTTP 400, retry once without it
-      if (thinkingConfig && String(err.message || '').toLowerCase().includes('thinking')) {
+      const errMsg = String(err.message || '');
+      const isBadKey = errMsg.toLowerCase().includes('api key not valid');
+      // If thinkingConfig caused any non-auth error (e.g. generic 400 INVALID_ARGUMENT), retry once without it
+      if (thinkingConfig && !isBadKey && !errMsg.includes('頻繁') && !errMsg.includes('逾時')) {
         delete payload.generationConfig.thinkingConfig;
         try {
           data = await postGeminiEndpoint(modelId, apiKey, payload);
@@ -544,9 +546,7 @@ Return JSON only:
         }
       }
       lastErr = err;
-      const msg = String(err.message || '');
-      const shouldFailover = msg.includes('頻繁') || msg.includes('429') || msg.includes('逾時') || msg.includes('503');
-      if (!shouldFailover || i === candidates.length - 1) {
+      if (isBadKey || i === candidates.length - 1) {
         throw err;
       }
     }
@@ -1380,8 +1380,19 @@ async function sendMessage() {
       }
       return;
     } catch (err) {
-      document.getElementById('voice-status').textContent =
-        '⚠️ Gemini 連線失敗（請檢查設定頁的 API Key），已暫時改用離線回覆';
+      state.isLoading = false;
+      userMsg.checked = false;
+      const reason = err?.message || '未知錯誤';
+      document.getElementById('voice-status').textContent = `⚠️ Gemini 連線異常：${reason}`;
+      state.messages.push({
+        id: Date.now() + 1,
+        sender: 'ai',
+        role: '系統提示',
+        en: "Sorry, I couldn't reach Gemini right now. Please try again in a moment or switch to another model in Settings.",
+        zh: `⚠️ 目前無法連線到 Gemini（原因：${reason}）。請等幾秒再送出一次，或到右上角「設定」切換其他模型！`
+      });
+      renderChat();
+      return;
     }
   }
 

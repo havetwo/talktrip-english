@@ -268,6 +268,17 @@ function loadLastScenario() {
   return 'customs';
 }
 
+function loadNotes() {
+  try {
+    const saved = localStorage.getItem('talktrip_notes_v1');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return [];
+}
+
 function loadModelUsage() {
   try {
     const saved = JSON.parse(localStorage.getItem('talktrip_model_usage_v1') || '{}');
@@ -287,10 +298,14 @@ let state = {
   showHints: false,
   maskAnswers: false,
   notebookFilter: '全部',
+  notesFilter: '全部',
+  notesSearch: '',
+  notesMaskMode: 'off',
   messages: [],
   currentHints: [],
   chatSessions: loadChatSessions(),
   modelUsage: loadModelUsage(),
+  notes: loadNotes(),
   notebook: loadNotebook(),
   settings: loadSettings(),
   practice: loadPractice(),
@@ -299,6 +314,14 @@ let state = {
   activeQuizId: null,
   quizResults: {}
 };
+
+function saveNotes() {
+  try {
+    localStorage.setItem('talktrip_notes_v1', JSON.stringify(state.notes));
+  } catch (e) {}
+  const badge = document.getElementById('notes-badge');
+  if (badge) badge.textContent = state.notes.length;
+}
 
 function saveModelUsage() {
   try {
@@ -1824,10 +1847,34 @@ function renderScenarios() {
   `).join('');
 }
 
+function isSavedInNotes(enText) {
+  const norm = String(enText || '').trim().toLowerCase();
+  return state.notes.some(n => String(n.en || '').trim().toLowerCase() === norm);
+}
+
+function addNoteItem(enText, zhText = '', category = '實用句') {
+  const en = String(enText || '').trim();
+  const zh = String(zhText || '').trim();
+  if (!en) return false;
+  if (isSavedInNotes(en)) return false;
+  state.notes.unshift({
+    id: 'note-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+    en: en.slice(0, 400),
+    zh: zh.slice(0, 400),
+    category: NOTE_CATEGORIES.includes(category) ? category : '實用句',
+    readCount: 0,
+    createdAt: getTodayKey()
+  });
+  saveNotes();
+  return true;
+}
+
 function renderChat() {
   const container = document.getElementById('chat-messages');
   let html = state.messages.map(msg => {
     if (msg.sender === 'ai') {
+      const canSaveNote = msg.role !== '系統提示';
+      const savedNote = canSaveNote && isSavedInNotes(msg.en);
       return `
         <div class="msg-ai-wrap">
           <div class="avatar-ai">AI</div>
@@ -1839,6 +1886,20 @@ function renderChat() {
                 <button type="button" class="speak-btn" data-action="speak" data-text="${escapeHtml(msg.en)}" title="朗讀這句" aria-label="朗讀這句">🔊</button>
               </div>
               ${state.showZh ? `<p class="zh-text">${escapeHtml(msg.zh)}</p>` : ''}
+              ${canSaveNote ? `
+                <div class="bubble-ai-actions">
+                  <button
+                    type="button"
+                    class="note-save-btn ${savedNote ? 'saved' : ''}"
+                    data-action="save-note-chat"
+                    data-en="${escapeHtml(msg.en)}"
+                    data-zh="${escapeHtml(msg.zh || '')}"
+                    ${savedNote ? 'disabled' : ''}
+                  >
+                    ${savedNote ? '✓ 已存筆記本' : '⭐ 存進筆記本'}
+                  </button>
+                </div>
+              ` : ''}
             </div>
           </div>
         </div>
@@ -1883,15 +1944,124 @@ function renderChat() {
 
 function renderHints() {
   const container = document.getElementById('hint-items');
-  container.innerHTML = state.currentHints.map(h => `
-    <div class="hint-item">
-      <button type="button" class="hint-fill" data-action="fill-hint" data-text="${escapeHtml(h.en)}">
-        <div class="hint-en">${escapeHtml(h.en)}</div>
-        <div class="hint-zh">${escapeHtml(h.zh)}</div>
-      </button>
-      <button type="button" class="speak-btn" data-action="speak" data-text="${escapeHtml(h.en)}" title="先聽示範">🔊</button>
+  container.innerHTML = state.currentHints.map(h => {
+    const saved = isSavedInNotes(h.en);
+    return `
+      <div class="hint-item">
+        <button type="button" class="hint-fill" data-action="fill-hint" data-text="${escapeHtml(h.en)}">
+          <div class="hint-en">${escapeHtml(h.en)}</div>
+          <div class="hint-zh">${escapeHtml(h.zh)}</div>
+        </button>
+        <button type="button" class="note-save-btn ${saved ? 'saved' : ''}" data-action="save-note-hint" data-en="${escapeHtml(h.en)}" data-zh="${escapeHtml(h.zh || '')}" title="存進筆記本" ${saved ? 'disabled' : ''}>${saved ? '✓' : '⭐'}</button>
+        <button type="button" class="speak-btn" data-action="speak" data-text="${escapeHtml(h.en)}" title="先聽示範">🔊</button>
+      </div>
+    `;
+  }).join('');
+}
+
+const NOTE_CATEGORIES = ['單字', '實用句', '旅遊必備', '自訂筆記'];
+
+function renderNotes() {
+  const filterEl = document.getElementById('notes-filters');
+  if (!filterEl) return;
+  const cats = ['全部', ...NOTE_CATEGORIES];
+  filterEl.innerHTML = cats.map(cat => `
+    <button type="button" class="chip ${state.notesFilter === cat ? 'active' : ''}" data-action="filter-notes" data-cat="${escapeHtml(cat)}">
+      ${escapeHtml(cat)}
+    </button>
+  `).join('');
+
+  const listEl = document.getElementById('notes-list');
+  const q = state.notesSearch.trim().toLowerCase();
+  const items = state.notes.filter(item => {
+    const catOk = state.notesFilter === '全部' || item.category === state.notesFilter;
+    if (!catOk) return false;
+    if (!q) return true;
+    return String(item.en || '').toLowerCase().includes(q) || String(item.zh || '').toLowerCase().includes(q);
+  });
+
+  if (items.length === 0) {
+    listEl.innerHTML = `<div class="empty-state">${state.notes.length === 0 ? '筆記本還是空的！可以在上方手動輸入想記的單字或句子，或直接在「對話」中點 ⭐ 一鍵收藏喔！' : '找不到符合條件的筆記。'}</div>`;
+    return;
+  }
+
+  listEl.innerHTML = items.map(item => `
+    <div class="nb-card">
+      <div class="nb-head">
+        <span class="cat-tag">${escapeHtml(item.category)}</span>
+        <div class="nb-actions">
+          <span class="note-read-count">已讀 ${item.readCount || 0} 次</span>
+          <button type="button" class="del-btn" data-action="delete-note" data-id="${escapeHtml(item.id)}" title="刪除這筆筆記">🗑️ 刪除</button>
+        </div>
+      </div>
+
+      <div class="nb-answer-box">
+        <div class="nb-answer-text ${state.notesMaskMode === 'en' ? 'masked' : ''}" data-action="reveal-answer">
+          ${escapeHtml(item.en)}
+        </div>
+        <button type="button" class="speak-btn" data-action="speak" data-text="${escapeHtml(item.en)}" title="聽英文發音">🔊</button>
+      </div>
+
+      ${item.zh ? `<p class="note-zh-text ${state.notesMaskMode === 'zh' ? 'masked' : ''}" data-action="reveal-answer">💬 ${escapeHtml(item.zh)}</p>` : ''}
+
+      <div class="note-read-row">
+        <span class="note-read-count">加入日期：${escapeHtml(item.createdAt || '')}</span>
+        <button type="button" class="read-btn" data-action="read-note" data-id="${escapeHtml(item.id)}">📖 我讀過了 (+1)</button>
+      </div>
     </div>
   `).join('');
+}
+
+function handleAddNote() {
+  const enInput = document.getElementById('note-input-en');
+  const zhInput = document.getElementById('note-input-zh');
+  const catSelect = document.getElementById('note-input-cat');
+  const en = enInput.value.trim();
+  const zh = zhInput.value.trim();
+  if (!en) {
+    enInput.focus();
+    return;
+  }
+  const added = addNoteItem(en, zh, catSelect.value);
+  if (!added) {
+    alert('這句英文已經在你的筆記本裡囉！');
+    return;
+  }
+  enInput.value = '';
+  zhInput.value = '';
+  renderNotes();
+}
+
+function deleteNoteItem(id) {
+  const item = state.notes.find(n => n.id === id);
+  if (!item) return;
+  if (!confirm(`確定要從筆記本刪除這筆內容嗎？\n\n「${item.en}」`)) return;
+  state.notes = state.notes.filter(n => n.id !== id);
+  saveNotes();
+  renderNotes();
+  renderChat();
+  renderHints();
+}
+
+function markNoteRead(id) {
+  const item = state.notes.find(n => n.id === id);
+  if (!item) return;
+  item.readCount = (item.readCount || 0) + 1;
+  saveNotes();
+  renderNotes();
+}
+
+function toggleNotesMaskMode() {
+  const modes = ['off', 'en', 'zh'];
+  const labels = {
+    off: '🙈 複習遮罩：關',
+    en: '🙈 遮住英文（看中文想英文）',
+    zh: '🙈 遮住中文（看英文想意思）'
+  };
+  const nextIdx = (modes.indexOf(state.notesMaskMode) + 1) % modes.length;
+  state.notesMaskMode = modes[nextIdx];
+  document.getElementById('btn-notes-mask').textContent = labels[state.notesMaskMode];
+  renderNotes();
 }
 
 const VALID_CATEGORIES = ['時態', '介係詞', '中式英文', '單字', '禮貌用法', '句型擴充', '文法建議'];
@@ -2143,11 +2313,16 @@ function toggleKeyVisibility() {
 }
 
 function exportNotebook() {
-  const blob = new Blob([JSON.stringify(state.notebook, null, 2)], { type: 'application/json' });
+  const payload = {
+    version: 2,
+    notebook: state.notebook,
+    notes: state.notes
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'talktrip-notebook.json';
+  a.download = 'talktrip-backup.json';
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -2157,30 +2332,53 @@ function importNotebook(event) {
   event.target.value = '';
   if (!file) return;
   if (file.size > 1024 * 1024) {
-    alert('檔案太大（上限 1MB），請確認是否為 TalkTrip 錯題本檔案。');
+    alert('檔案太大（上限 1MB），請確認是否為 TalkTrip 備份檔案。');
     return;
   }
   const reader = new FileReader();
   reader.onload = (e) => {
     try {
       const parsed = JSON.parse(e.target.result);
-      if (!Array.isArray(parsed)) throw new Error('Invalid format');
-      const sanitized = parsed
-        .slice(0, 500)
-        .filter(item => item && typeof item.original === 'string' && typeof item.corrected === 'string')
-        .map((item, idx) => ({
-          id: `nb-imp-${Date.now()}-${idx}`,
-          category: VALID_CATEGORIES.includes(item.category) ? item.category : '文法建議',
-          original: item.original.slice(0, 400),
-          corrected: item.corrected.slice(0, 400),
-          explanation: typeof item.explanation === 'string' ? item.explanation.slice(0, 500) : '',
-          learned: Boolean(item.learned)
-        }));
-      if (sanitized.length === 0) throw new Error('No valid entries');
-      state.notebook = sanitized;
-      saveNotebook();
-      renderNotebook();
-      alert('匯入成功！共載入 ' + sanitized.length + ' 筆錯題。');
+      const rawNb = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.notebook) ? parsed.notebook : null);
+      const rawNotes = (!Array.isArray(parsed) && Array.isArray(parsed?.notes)) ? parsed.notes : null;
+      if (!rawNb && !rawNotes) throw new Error('Invalid format');
+
+      let msgParts = [];
+      if (rawNb) {
+        const sanitizedNb = rawNb
+          .slice(0, 500)
+          .filter(item => item && typeof item.original === 'string' && typeof item.corrected === 'string')
+          .map((item, idx) => ({
+            id: `nb-imp-${Date.now()}-${idx}`,
+            category: VALID_CATEGORIES.includes(item.category) ? item.category : '文法建議',
+            original: item.original.slice(0, 400),
+            corrected: item.corrected.slice(0, 400),
+            explanation: typeof item.explanation === 'string' ? item.explanation.slice(0, 500) : '',
+            learned: Boolean(item.learned)
+          }));
+        state.notebook = sanitizedNb;
+        saveNotebook();
+        renderNotebook();
+        msgParts.push(`${sanitizedNb.length} 筆錯題`);
+      }
+      if (rawNotes) {
+        const sanitizedNotes = rawNotes
+          .slice(0, 500)
+          .filter(item => item && typeof item.en === 'string')
+          .map((item, idx) => ({
+            id: `note-imp-${Date.now()}-${idx}`,
+            en: item.en.slice(0, 400),
+            zh: typeof item.zh === 'string' ? item.zh.slice(0, 400) : '',
+            category: NOTE_CATEGORIES.includes(item.category) ? item.category : '實用句',
+            readCount: Number(item.readCount) || 0,
+            createdAt: typeof item.createdAt === 'string' ? item.createdAt.slice(0, 20) : getTodayKey()
+          }));
+        state.notes = sanitizedNotes;
+        saveNotes();
+        renderNotes();
+        msgParts.push(`${sanitizedNotes.length} 筆筆記`);
+      }
+      alert('匯入成功！共載入 ' + msgParts.join('、') + '。');
     } catch (err) {
       alert('檔案格式不正確，請選擇 TalkTrip 匯出的 JSON 檔。');
     }
@@ -2191,10 +2389,11 @@ function importNotebook(event) {
 // ==================== UI CONTROLS ====================
 function switchTab(tab) {
   state.activeTab = tab;
-  ['chat', 'notebook', 'settings'].forEach(t => {
+  ['chat', 'notes', 'notebook', 'settings'].forEach(t => {
     document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
     document.getElementById(`tab-${t}`).classList.toggle('active', t === tab);
   });
+  if (tab === 'notes') renderNotes();
   if (tab === 'notebook') renderNotebook();
   if (tab === 'settings') renderSettingsForm();
 }
@@ -2271,6 +2470,19 @@ function bindEvents() {
     if (e.key === 'Enter') sendMessage();
   });
 
+  document.getElementById('btn-add-note').addEventListener('click', handleAddNote);
+  document.getElementById('note-input-en').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleAddNote();
+  });
+  document.getElementById('note-input-zh').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleAddNote();
+  });
+  document.getElementById('btn-notes-mask').addEventListener('click', toggleNotesMaskMode);
+  document.getElementById('notes-search').addEventListener('input', (e) => {
+    state.notesSearch = e.target.value;
+    renderNotes();
+  });
+
   document.getElementById('btn-mask').addEventListener('click', toggleMaskAnswers);
   document.getElementById('btn-toggle-key').addEventListener('click', toggleKeyVisibility);
   document.getElementById('btn-refresh-models').addEventListener('click', fetchAvailableModels);
@@ -2301,6 +2513,21 @@ function bindEvents() {
       speakText(target.dataset.text || '', {}, target);
     } else if (action === 'save-correction') {
       saveCorrectionToNotebook(Number(target.dataset.id));
+    } else if (action === 'save-note-chat') {
+      if (addNoteItem(target.dataset.en || '', target.dataset.zh || '', '旅遊必備')) {
+        renderChat();
+      }
+    } else if (action === 'save-note-hint') {
+      if (addNoteItem(target.dataset.en || '', target.dataset.zh || '', '實用句')) {
+        renderHints();
+      }
+    } else if (action === 'filter-notes') {
+      state.notesFilter = target.dataset.cat || '全部';
+      renderNotes();
+    } else if (action === 'delete-note') {
+      deleteNoteItem(target.dataset.id);
+    } else if (action === 'read-note') {
+      markNoteRead(target.dataset.id);
     } else if (action === 'fill-hint') {
       fillHint(target.dataset.text || '');
     } else if (action === 'filter-nb') {
@@ -2329,6 +2556,7 @@ function bindEvents() {
 
 // ==================== INIT ====================
 bindEvents();
+saveNotes();
 saveNotebook();
 renderStreakBar();
 updateHeaderStatus();

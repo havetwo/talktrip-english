@@ -1279,3 +1279,120 @@ body {
 .usage-note {
   font-size: 13px;
 }
+
+/* ==================== STUDY NOTES ==================== */
+@media (max-width: 520px) {
+  .nav-tab {
+    font-size: 13px;
+    padding: 7px 10px;
+  }
+}
+
+.note-add-card {
+  gap: 12px;
+}
+
+.note-add-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.note-cat-select {
+  max-width: 200px;
+}
+
+.notes-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notes-search {
+  background: #FFFFFF;
+}
+
+.bubble-ai-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.note-save-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.note-save-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary-text);
+  background: var(--primary-soft);
+}
+
+.note-save-btn.saved {
+  border-color: var(--green-border);
+  background: var(--green-bg);
+  color: var(--green-text);
+  cursor: default;
+}
+
+.note-read-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid #F1F5F9;
+}
+
+.note-read-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-subtle);
+}
+
+.read-btn {
+  border: 1px solid #BAE6FD;
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  font-size: 14px;
+  font-weight: 700;
+  padding: 7px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.read-btn:hover {
+  background: #BAE6FD;
+}
+
+.note-zh-text {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.note-zh-text.masked {
+  filter: blur(6px);
+  user-select: none;
+  cursor: pointer;
+  transition: filter 0.2s;
+}
+
+.note-zh-text.masked:hover,
+.note-zh-text.masked.revealed {
+  filter: none;
+}

@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="TalkTrip" />
   <meta name="theme-color" content="#FFFFFF" />
   <title>TalkTrip — 出國英語口說教練</title>
-  <link rel="stylesheet" href="style.css?v=2.7" />
+  <link rel="stylesheet" href="style.css?v=2.8" />
 </head>
 <body>
 
@@ -36,6 +36,10 @@
 
       <nav class="nav-tabs" aria-label="主選單">
         <button id="tab-chat" type="button" class="nav-tab active" data-tab="chat">對話</button>
+        <button id="tab-notes" type="button" class="nav-tab" data-tab="notes">
+          筆記本
+          <span id="notes-badge" class="badge">0</span>
+        </button>
         <button id="tab-notebook" type="button" class="nav-tab" data-tab="notebook">
           錯題本
           <span id="notebook-badge" class="badge">3</span>
@@ -127,7 +131,67 @@
       </div>
     </section>
 
-    <!-- ==================== VIEW 2: NOTEBOOK ==================== -->
+    <!-- ==================== VIEW 2: STUDY NOTES ==================== -->
+    <section id="view-notes" class="view view-pad hidden">
+      <div class="section-header">
+        <div>
+          <h2>我的英文筆記本</h2>
+          <p class="subtitle">收藏想記住的單字或實用句子，隨時點 🔊 反覆閱讀跟讀</p>
+        </div>
+        <button id="btn-notes-mask" type="button" class="ctrl-btn">🙈 複習遮罩：關</button>
+      </div>
+
+      <!-- Add New Note Form -->
+      <div class="card form-card note-add-card">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="note-input-en">英文單字或句子</label>
+            <input
+              id="note-input-en"
+              type="text"
+              class="form-input"
+              autocomplete="off"
+              placeholder="例如：worth the wait 或 How much is this?"
+            />
+          </div>
+          <div class="form-group">
+            <label for="note-input-zh">中文意思或備註（選填）</label>
+            <input
+              id="note-input-zh"
+              type="text"
+              class="form-input"
+              autocomplete="off"
+              placeholder="例如：值得等待 / 請問這多少錢？"
+            />
+          </div>
+        </div>
+        <div class="note-add-footer">
+          <select id="note-input-cat" class="form-select note-cat-select" aria-label="筆記分類">
+            <option value="實用句">分類：實用句</option>
+            <option value="單字">分類：單字</option>
+            <option value="旅遊必備">分類：旅遊必備</option>
+            <option value="自訂筆記">分類：自訂筆記</option>
+          </select>
+          <button id="btn-add-note" type="button" class="btn-primary">➕ 加入筆記本</button>
+        </div>
+      </div>
+
+      <!-- Search + Category Filters -->
+      <div class="notes-tools">
+        <input
+          id="notes-search"
+          type="text"
+          class="form-input notes-search"
+          autocomplete="off"
+          placeholder="🔍 搜尋筆記本裡的英文或中文..."
+        />
+        <div id="notes-filters" class="chip-row no-scrollbar"></div>
+      </div>
+
+      <div id="notes-list" class="notebook-list"></div>
+    </section>
+
+    <!-- ==================== VIEW 3: NOTEBOOK ==================== -->
     <section id="view-notebook" class="view view-pad hidden">
       <div class="section-header">
         <div>
@@ -250,21 +314,21 @@
       </div>
 
       <div class="card form-card">
-        <h3>📦 錯題本備份與跨裝置同步</h3>
-        <p class="help-text">想把電腦跟手機的錯題本同步，可以匯出成 JSON 檔案再匯入。</p>
+        <h3>📦 筆記本與錯題本備份</h3>
+        <p class="help-text">想把電腦跟手機的筆記本與錯題本同步，可以匯出成 JSON 檔案再匯入。</p>
         <div class="form-actions">
-          <button id="btn-export-nb" type="button" class="btn-secondary">⬇️ 匯出錯題本</button>
+          <button id="btn-export-nb" type="button" class="btn-secondary">⬇️ 匯出備份</button>
           <label class="btn-secondary file-label">
-            ⬆️ 匯入錯題本
+            ⬆️ 匯入備份
             <input id="input-import-nb" type="file" accept=".json" hidden />
           </label>
         </div>
-        <p class="version-text">版本：v2.7（各模型今日使用量與可用狀態燈號）</p>
+        <p class="version-text">版本：v2.8（新增專屬英文筆記本・一鍵收藏與反覆閱讀）</p>
       </div>
     </section>
 
   </main>
 
-  <script src="app.js?v=2.7"></script>
+  <script src="app.js?v=2.8"></script>
 </body>
 </html>
